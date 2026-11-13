@@ -1,0 +1,76 @@
+package com.defitracker.app.tradedesk.data.store
+
+import android.content.Context
+import com.defitracker.app.data.remote.optString
+import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.model.TradeCard
+import com.defitracker.app.tradedesk.domain.model.TradeConfig
+import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+// Configuracion de la mesa: mismo esquema que el config.json del escritorio, en
+// filesDir/tradedesk/config.json, para poder copiar el archivo del PC al telefono.
+// (V) session.py: config.json
+@Singleton
+class TradeConfigStore @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    private val archivo: java.io.File
+        get() = java.io.File(context.filesDir, "tradedesk/config.json")
+
+    // Si el archivo no se puede leer: no se borra, se avisa y se arranca sin tarjetas.
+    fun read(): TradeConfig {
+        if (!archivo.exists()) return TradeConfig()
+        return try {
+            val root = Gson().fromJson(archivo.readText(), JsonObject::class.java)
+            val cards = root.getAsJsonArray("cards") ?: JsonArray()
+            TradeConfig(cards.mapNotNull { readCard(it) })
+        } catch (_: Exception) {
+            TradeConfig()
+        }
+    }
+
+    fun write(config: TradeConfig) {
+        val root = JsonObject().apply {
+            add("cards", JsonArray().apply {
+                config.cards.forEach { add(writeCard(it)) }
+            })
+        }
+        val file = archivo
+        file.parentFile?.mkdirs()
+        val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(root.toString())
+        if (file.exists()) file.delete()
+        tmp.renameTo(file)
+    }
+
+    private fun readCard(element: com.google.gson.JsonElement?): TradeCard? {
+        val obj = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val symbol = obj.optString("symbol").orEmpty()
+        if (symbol.isEmpty()) return null
+        val id = obj.optString("id").orEmpty().ifEmpty { symbol }
+        // tarjetas viejas (sin exchange) son de MEXC
+        val exchange = obj.optString("exchange").orEmpty().ifEmpty { TradeBrokers.MEXC }
+        return TradeCard(
+            id = id,
+            symbol = symbol,
+            exchange = exchange,
+            leverage = obj.optString("leverage").orEmpty().ifEmpty { "10" },
+            marginMode = obj.optString("margin").orEmpty().ifEmpty { "Aislado" },
+            sizeMode = obj.optString("size_mode").orEmpty().ifEmpty { "Margen" }
+        )
+    }
+
+    private fun writeCard(card: TradeCard): JsonObject = JsonObject().apply {
+        addProperty("id", card.id)
+        addProperty("symbol", card.symbol)
+        addProperty("exchange", card.exchange)
+        addProperty("leverage", card.leverage)
+        addProperty("margin", card.marginMode)
+        addProperty("size_mode", card.sizeMode)
+    }
+}
