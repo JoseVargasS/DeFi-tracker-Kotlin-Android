@@ -82,6 +82,8 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // servidor HTTP de mentira: prueba las firmas y los envelopes de los brokers
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     //noinspection GradleDependency
     implementation("androidx.core:core-ktx:1.12.0")

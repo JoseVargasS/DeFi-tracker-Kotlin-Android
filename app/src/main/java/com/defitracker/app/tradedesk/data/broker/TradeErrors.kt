@@ -8,6 +8,13 @@ class TradeBrokerError(
     val broker: String? = null
 ) : Exception(message)
 
+// Fallo de transporte (red, timeout). El resultado es **incierto**: la orden
+// puede haber llegado al broker, asi que nunca se reenvia sin verificar.
+class TradeTransportException(
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
 // Errores que valen la pena traducir. (V) mexc.py: ERRORES
 object TradeErrors {
 
