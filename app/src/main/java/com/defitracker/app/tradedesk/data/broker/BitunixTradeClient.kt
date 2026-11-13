@@ -75,10 +75,14 @@ class BitunixTradeClient(
         return TradeTicker(TradeSymbols.display(symbol), last, change)
     }
 
+    // Catalogo de pares operables por API: los que estan OPEN y aceptan API.
+    // (V) session.py: symbolStatus == "OPEN" and isApiSupported
     suspend fun contracts(): Map<String, MarketContract> {
         val response = get("/api/v1/futures/market/trading_pairs")
         val out = LinkedHashMap<String, MarketContract>()
         for (row in data(response)?.rows().orEmpty()) {
+            if (row.str("symbolStatus").uppercase() != "OPEN") continue
+            if (row.boolOrNull("isApiSupported") != true) continue
             val symbol = TradeSymbols.bitunix(row.str("symbol"))
             if (symbol.isEmpty()) continue
             out[symbol] = MarketContract(

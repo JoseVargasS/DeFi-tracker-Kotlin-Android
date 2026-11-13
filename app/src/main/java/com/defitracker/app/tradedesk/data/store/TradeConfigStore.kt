@@ -53,8 +53,9 @@ class TradeConfigStore @Inject constructor(
         val symbol = obj.optString("symbol").orEmpty()
         if (symbol.isEmpty()) return null
         val id = obj.optString("id").orEmpty().ifEmpty { symbol }
-        // tarjetas viejas (sin exchange) son de MEXC
-        val exchange = obj.optString("exchange").orEmpty().ifEmpty { TradeBrokers.MEXC }
+        // tarjetas viejas (sin exchange) son de MEXC; una tarjeta sin broker
+        // elegido se guarda con "" y se respeta
+        val exchange = if (obj.has("exchange")) obj.optString("exchange").orEmpty() else TradeBrokers.MEXC
         return TradeCard(
             id = id,
             symbol = symbol,

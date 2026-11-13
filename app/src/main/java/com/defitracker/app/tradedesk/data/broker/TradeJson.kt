@@ -70,8 +70,8 @@ internal fun JsonObject.boolOrNull(vararg keys: String): Boolean? {
         if (prim.isBoolean) return prim.asBoolean
         if (prim.isString) {
             when (prim.asString.trim().lowercase()) {
-                "true" -> return true
-                "false" -> return false
+                "true", "1" -> return true
+                "false", "0" -> return false
             }
         }
         if (prim.isNumber) return prim.asDouble != 0.0

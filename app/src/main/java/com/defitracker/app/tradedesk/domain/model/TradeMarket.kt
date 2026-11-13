@@ -61,3 +61,10 @@ data class TradeFunding(
     val nextAtSeconds: Double,
     val cycleHours: Int
 )
+
+// IP publica de salida: la key esta atada a la IP, asi que se muestran las dos.
+// (V) session.py: _cargar_ip
+data class TradeIp(
+    val v4: String = "",
+    val v6: String = ""
+)

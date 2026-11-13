@@ -83,12 +83,17 @@ class BingxTradeClient(
         return TradeTicker(TradeSymbols.display(symbol), last, change)
     }
 
+    // Catalogo de contratos operables por API: status 1 y apiStateOpen, solo USDT.
+    // (V) session.py: status == "1" and apiStateOpen
     suspend fun contracts(): Map<String, MarketContract> {
         val response = get("/openApi/swap/v2/quote/contracts")
         val out = LinkedHashMap<String, MarketContract>()
         for (row in data(response)?.rows().orEmpty()) {
+            if (row.str("status") != "1") continue
+            if (row.boolOrNull("apiStateOpen") != true) continue
             val symbol = TradeSymbols.bingx(row.str("symbol"))
             if (symbol.isEmpty()) continue
+            if (!symbol.endsWith("-USDT")) continue
             out[TradeSymbols.display(symbol)] = MarketContract(
                 symbol = TradeSymbols.display(symbol),
                 baseCoin = symbol.substringBefore('-'),

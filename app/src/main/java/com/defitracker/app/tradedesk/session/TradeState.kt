@@ -1,0 +1,50 @@
+package com.defitracker.app.tradedesk.session
+
+import com.defitracker.app.tradedesk.domain.model.MarketContract
+import com.defitracker.app.tradedesk.domain.model.OperationRow
+import com.defitracker.app.tradedesk.domain.model.TradeBalance
+import com.defitracker.app.tradedesk.domain.model.TradeCard
+import com.defitracker.app.tradedesk.domain.model.TradeFunding
+import com.defitracker.app.tradedesk.domain.model.TradeIp
+import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
+import com.defitracker.app.tradedesk.domain.model.TradePosition
+import com.defitracker.app.tradedesk.domain.model.TradeTicker
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+// Una tarjeta del deck con lo que la sesion sabe de ella.
+data class TradeCardState(
+    val card: TradeCard,
+    val price: Double = 0.0,
+    val changePct: Double = 0.0,
+    val contract: MarketContract? = null,
+    // el broker admite el par: el buscador y la tarjeta avisan si no
+    val available: Boolean = false
+)
+
+// Eventos de un solo uso: errores y avisos que la UI muestra una vez.
+// (V) session.py: la cola `q` de la UI
+sealed class TradeEvent {
+    data class Error(val message: String) : TradeEvent()
+    data class Notice(val title: String, val message: String, val detail: String? = null) : TradeEvent()
+}
+
+// Estado que la UI observa. Un flujo por dato: la pantalla solo se redibuja
+// con lo que cambio.
+// (V) session.py: los mensajes de la cola
+class TradeState {
+    val cards = MutableStateFlow<List<TradeCardState>>(emptyList())
+    val positions = MutableStateFlow<List<TradePosition>>(emptyList())
+    val orders = MutableStateFlow<List<TradeOpenOrder>>(emptyList())
+    val history = MutableStateFlow<List<OperationRow>>(emptyList())
+    val balances = MutableStateFlow<Map<String, Double>>(emptyMap())
+    val fundings = MutableStateFlow<Map<String, TradeFunding>>(emptyMap())
+    val tickers = MutableStateFlow<Map<String, TradeTicker>>(emptyMap())
+    val ip = MutableStateFlow(TradeIp())
+    val status = MutableStateFlow<String?>(null)
+    val historyLoading = MutableStateFlow(false)
+    val historyMore = MutableStateFlow(false)
+
+    // Canal de eventos: lo que se avisa una vez (error, aviso del archivo).
+    val events = Channel<TradeEvent>(Channel.BUFFERED)
+}
