@@ -24,17 +24,15 @@ Objetivo: ver posiciones, ordenes, saldos e historial reales, sin enviar nada.
 | M1b Clientes de los 3 brokers | Hecho (`47b1f9c`) | Firmas identicas al escritorio, endpoints publicos sin firmar, filas normalizadas a una sola forma |
 | M1c Operaciones, calendario, archivo | Hecho (`6ea84b0`) | Una fila por posicion, calendario por dia local, CSV `;`, archivo local con reglas R1–R4 y cuarentena |
 | M1d Sesion de solo lectura | Hecho | Un job de precios por broker (0,7 s), cuenta cada 3 s, historial/saldos/funding/IP con su cadencia, backoff 0,7 → 5 s, solo primer plano |
-| M1e Pantalla "Trading Zone" | Pendiente | Cabecera, deck sin enviar, tabs Posiciones/Ordenes/Historial/Calendario, `FLAG_SECURE`, item de navegacion |
+| M1e Pantalla "Trading Zone" | Hecho | Cabecera con saldos/IP/DRY-RUN, deck de tarjetas sin enviar, buscador de pares con (Disponible)/(No disponible), panel de brokers con carga de claves, tabs Posiciones/Ordenes/Historial/Calendario (CSV y filtros), `FLAG_SECURE` e item en la navegacion inferior |
 
 Verificado hasta ahora: `./gradlew :app:testDebugUnitTest :app:assembleDebug` verde
-(245 tests JVM, 92 de la mesa).
+(250 tests JVM, 0 fallos).
 
 Falta para cerrar M1:
-- Pantalla con el item "Trading Zone" en la navegacion inferior.
-- `FLAG_SECURE` mientras la seccion esta visible.
-- Carga de claves por broker desde la pantalla (las claves del PC no se copian).
 - Verificacion en el telefono con las claves reales (posiciones, ordenes, saldos e
-  historial de los tres brokers) y captura.
+  historial de los tres brokers). La captura de pantalla no es posible: la seccion
+  lleva `FLAG_SECURE` a proposito.
 
 ## Fases siguientes
 

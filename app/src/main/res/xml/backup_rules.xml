@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <include domain="file" path="." />
+    <!-- claves y configuracion de la mesa: nunca viajan al backup -->
+    <exclude domain="file" path="tradedesk/" />
 </full-backup-content>

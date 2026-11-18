@@ -336,8 +336,36 @@ class TradeSession @Inject constructor(
                 contracts["$broker|${TradeSymbols.canonical(symbol)}"] = contract
             }
         }
+        publishCatalog()
         publishCards()
     }
+
+    // Catalogo merged del buscador: el de MEXC mas los pares que solo existen
+    // en Bitunix o BingX. Todos en la forma de MEXC (BTC_USDT).
+    // (V) session.py: _cargar_catalogo
+    private fun publishCatalog() {
+        val merged = LinkedHashMap<String, MarketContract>()
+        synchronized(lock) {
+            // primero MEXC: su catalogo manda
+            for ((clave, contract) in contracts) {
+                if (!clave.startsWith("${TradeBrokers.MEXC}|")) continue
+                val simbolo = TradeSymbols.underscore(contract.symbol)
+                merged[simbolo] = contract.copy(symbol = simbolo)
+            }
+            // despues los extras de Bitunix y BingX: solo si MEXC no los trae
+            for ((clave, contract) in contracts) {
+                if (clave.startsWith("${TradeBrokers.MEXC}|")) continue
+                val simbolo = TradeSymbols.underscore(contract.symbol)
+                if (simbolo in merged) continue
+                merged[simbolo] = contract.copy(symbol = simbolo)
+            }
+            state.markets.value = merged
+            state.availability.value = available.toMap()
+        }
+    }
+
+    // El broker tiene claves guardadas.
+    fun connected(exchange: String): Boolean = gateway.connected(exchange)
 
     private fun publishCards() {
         val lista = synchronized(lock) {

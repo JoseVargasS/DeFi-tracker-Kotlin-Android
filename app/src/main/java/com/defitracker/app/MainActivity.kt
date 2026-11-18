@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Wallet
@@ -34,6 +35,7 @@ import com.defitracker.app.presentation.crypto_list.CryptoListScreen
 import androidx.compose.ui.res.painterResource
 import com.defitracker.app.presentation.wallet.WalletScreen
 import com.defitracker.app.presentation.transactions.TransactionsScreen
+import com.defitracker.app.tradedesk.ui.TradeScreen
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.DeFiTrackerTheme
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -43,6 +45,7 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
     object Pairs : Screen("crypto_list", "Pairs", Icons.Default.List)
     object Wallet : Screen("wallet", "Wallet", Icons.Default.Wallet)
     object Transactions : Screen("transactions", "History", Icons.Default.History)
+    object Trade : Screen("trade", "Trading Zone", Icons.Default.CandlestickChart)
 }
 
 @AndroidEntryPoint
@@ -87,7 +90,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             DeFiTrackerTheme {
                 val navController = rememberNavController()
-                val screens = listOf(Screen.Pairs, Screen.Wallet, Screen.Transactions)
+                val screens = listOf(Screen.Pairs, Screen.Wallet, Screen.Transactions, Screen.Trade)
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val currentDestination = navBackStackEntry?.destination
                 val showMainChrome = currentDestination?.route?.startsWith("crypto_detail/") != true
@@ -112,7 +115,7 @@ class MainActivity : ComponentActivity() {
 
                 Scaffold(
                     topBar = {
-                        if (showMainChrome) {
+                        if (showMainChrome && currentDestination?.route != Screen.Trade.route) {
                             CenterAlignedTopAppBar(
                                 title = {
                                     Row(
@@ -239,6 +242,9 @@ fun Navigation(navController: androidx.navigation.NavHostController) {
         }
         composable(Screen.Transactions.route) {
             TransactionsScreen()
+        }
+        composable(Screen.Trade.route) {
+            TradeScreen()
         }
         composable(
             route = "crypto_detail/{symbol}/{source}?interval={interval}&analysis={analysis}&price={price}&pct={pct}&pos={pos}&vol={vol}",

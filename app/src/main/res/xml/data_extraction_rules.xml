@@ -2,8 +2,11 @@
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="." />
+        <!-- claves y configuracion de la mesa: nunca viajan al backup -->
+        <exclude domain="file" path="tradedesk/" />
     </cloud-backup>
     <device-transfer>
         <include domain="file" path="." />
+        <exclude domain="file" path="tradedesk/" />
     </device-transfer>
 </data-extraction-rules>

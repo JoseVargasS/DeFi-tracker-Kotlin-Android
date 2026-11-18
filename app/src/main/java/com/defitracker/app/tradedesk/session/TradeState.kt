@@ -41,6 +41,14 @@ class TradeState {
     val fundings = MutableStateFlow<Map<String, TradeFunding>>(emptyMap())
     val tickers = MutableStateFlow<Map<String, TradeTicker>>(emptyMap())
     val ip = MutableStateFlow(TradeIp())
+
+    // Catalogo merged del buscador: el de MEXC mas los pares extra de los otros.
+    // (V) session.py: self.mercados
+    val markets = MutableStateFlow<Map<String, MarketContract>>(emptyMap())
+
+    // Que pares admite cada broker (simbolo canonico). Si el broker no esta en
+    // el mapa, su catalogo todavia no se verifico.
+    val availability = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     val status = MutableStateFlow<String?>(null)
     val historyLoading = MutableStateFlow(false)
     val historyMore = MutableStateFlow(false)

@@ -25,4 +25,11 @@ object TradeSymbols {
 
     // Como lo muestra la mesa: el simbolo sin separadores (BTCUSDT)
     fun display(symbol: String?): String = canonical(symbol)
+
+    // La forma del catalogo de MEXC: BTCUSDT / BTC-USDT / BTC_USDT -> BTC_USDT
+    // (V) bitunix.py: con_guion
+    fun underscore(symbol: String?): String {
+        val limpio = canonical(symbol)
+        return if (limpio.endsWith("USDT")) limpio.dropLast(4) + "_USDT" else limpio
+    }
 }
