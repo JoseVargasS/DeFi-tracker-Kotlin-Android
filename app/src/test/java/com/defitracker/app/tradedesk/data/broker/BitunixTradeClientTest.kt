@@ -5,6 +5,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -59,6 +60,34 @@ class BitunixTradeClientTest {
             request.getHeader("sign")
         )
         assertTrue(request.getHeader("User-Agent")!!.contains("Chrome"))
+    }
+
+    @Test
+    fun `las posiciones llevan la firma aunque las publique el mismo endpoint`() = runBlocking {
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"data\":[]}"))
+
+        client.positions()
+
+        val request = server.takeRequest()
+        assertEquals("buKey", request.getHeader("api-key"))
+        assertEquals("abc123def456", request.getHeader("nonce"))
+        assertTrue(request.getHeader("sign")!!.length == 64)
+    }
+
+    @Test
+    fun `sin key las peticiones publicas salen sin cabeceras`() = runBlocking {
+        val sinKey = BitunixTradeClient(
+            apiKey = "",
+            secret = "",
+            baseUrl = server.url("/").toString(),
+            clock = { 1763000000000L },
+            nonce = { "abc123def456" }
+        )
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"data\":[]}"))
+
+        sinKey.contracts()
+
+        assertNull(server.takeRequest().getHeader("api-key"))
     }
 
     @Test

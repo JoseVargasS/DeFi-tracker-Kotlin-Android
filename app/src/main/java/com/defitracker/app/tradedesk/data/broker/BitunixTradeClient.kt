@@ -54,11 +54,17 @@ class BitunixTradeClient(
     private fun unwrap(response: TradeResponse): JsonObject? =
         data(response)?.takeIf { it.isJsonObject }?.asJsonObject
 
-    private suspend fun getData(path: String, params: Map<String, Any?> = emptyMap()): JsonObject? {
+    // Toda peticion va firmada, las publicas incluidas: sin las cabeceras
+    // Bitunix responde `code 1` / "A system error occurred." en vez de los datos.
+    // (V) bitunix.py: _get firma siempre que haya key
+    private suspend fun signedGet(path: String, params: Map<String, Any?> = emptyMap()): TradeResponse {
         val limpio = params.filterValues { it != null }
-        val response = get(path, limpio.mapValues { it.value.toString() }, headers(limpio, ""))
-        return unwrap(response)
+        val cabeceras = if (apiKey.isEmpty()) emptyMap() else headers(limpio, "")
+        return get(path, limpio.mapValues { it.value.toString() }, cabeceras)
     }
+
+    private suspend fun getData(path: String, params: Map<String, Any?> = emptyMap()): JsonObject? =
+        unwrap(signedGet(path, params))
 
     // ---------------------------------------------------------------- publico
     suspend fun ticker(symbol: String): TradeTicker {
@@ -78,7 +84,7 @@ class BitunixTradeClient(
     // Catalogo de pares operables por API: los que estan OPEN y aceptan API.
     // (V) session.py: symbolStatus == "OPEN" and isApiSupported
     suspend fun contracts(): Map<String, MarketContract> {
-        val response = get("/api/v1/futures/market/trading_pairs")
+        val response = signedGet("/api/v1/futures/market/trading_pairs")
         val out = LinkedHashMap<String, MarketContract>()
         for (row in data(response)?.rows().orEmpty()) {
             if (row.str("symbolStatus").uppercase() != "OPEN") continue
@@ -100,7 +106,7 @@ class BitunixTradeClient(
 
     // ---------------------------------------------------------------- privado
     suspend fun positions(): List<TradePosition> {
-        val response = get("/api/v1/futures/position/get_pending_positions")
+        val response = signedGet("/api/v1/futures/position/get_pending_positions")
         return data(response)?.rows().orEmpty().map { row ->
             val isLong = row.str("side").uppercase() == "BUY"
             TradePosition(
@@ -125,7 +131,7 @@ class BitunixTradeClient(
     }
 
     suspend fun openOrders(): List<TradeOpenOrder> {
-        val response = get("/api/v1/futures/trade/get_pending_orders")
+        val response = signedGet("/api/v1/futures/trade/get_pending_orders")
         return data(response)?.rows().orEmpty().map { row ->
             val isLong = row.str("side").uppercase() == "BUY"
             TradeOpenOrder(
@@ -145,9 +151,9 @@ class BitunixTradeClient(
     }
 
     suspend fun history(limit: Int = 50, skip: Int = 0): List<HistoryOrder> {
-        val response = get(
+        val response = signedGet(
             "/api/v1/futures/trade/get_history_orders",
-            mapOf("limit" to limit.toString(), "skip" to skip.toString())
+            mapOf("limit" to limit, "skip" to skip)
         )
         return data(response)?.rows().orEmpty().map { row ->
             val isBuy = row.str("side").uppercase() == "BUY"
@@ -176,7 +182,7 @@ class BitunixTradeClient(
     }
 
     suspend fun assets(): List<TradeBalance> {
-        val response = get("/api/v1/futures/account")
+        val response = signedGet("/api/v1/futures/account")
         return data(response)?.rows().orEmpty().map { row ->
             val available = row.num("available")
             TradeBalance(
@@ -191,7 +197,7 @@ class BitunixTradeClient(
 
     // Bitunix manda el funding en PORCENTAJE ("0.01" = 0,01 %): se divide entre 100.
     suspend fun funding(symbol: String): TradeFunding {
-        val response = get(
+        val response = signedGet(
             "/api/v1/futures/market/funding_rate",
             mapOf("symbol" to TradeSymbols.bitunix(symbol))
         )

@@ -39,6 +39,12 @@ Falta para cerrar M1:
 - El primer arranque de la pestana se cerraba con `NoSuchMethodException:
   TradeViewModel.<init>` porque KSP no habia generado el factory de Hilt en un build
   incremental; un build limpio lo resuelve. Si vuelve a pasar, es eso y no la pantalla.
+- Bitunix devolvia `code 1` ("A system error occurred.") al cargar las claves porque
+  el cliente solo firmaba `tickers` y dejaba sin cabeceras `positions`, `open_orders`,
+  `history`, `account` y `funding_rate`. Bitunix responde **ese** error cuando la
+  peticion sale sin firma (con la firma mal devuelve `10007`), asi que todas las
+  llamadas pasan ahora por `signedGet`, como `_get` en `bitunix.py`. Sin key (catalogo
+  publico) el cliente no firma, igual que el escritorio.
 
 ## Fases siguientes
 
