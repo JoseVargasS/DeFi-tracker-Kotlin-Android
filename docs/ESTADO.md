@@ -26,13 +26,19 @@ Objetivo: ver posiciones, ordenes, saldos e historial reales, sin enviar nada.
 | M1d Sesion de solo lectura | Hecho | Un job de precios por broker (0,7 s), cuenta cada 3 s, historial/saldos/funding/IP con su cadencia, backoff 0,7 → 5 s, solo primer plano |
 | M1e Pantalla "Trading Zone" | Hecho | Cabecera con saldos/IP/DRY-RUN, deck de tarjetas sin enviar, buscador de pares con (Disponible)/(No disponible), panel de brokers con carga de claves, tabs Posiciones/Ordenes/Historial/Calendario (CSV y filtros), `FLAG_SECURE` e item en la navegacion inferior |
 
-Verificado hasta ahora: `./gradlew :app:testDebugUnitTest :app:assembleDebug` verde
-(250 tests JVM, 0 fallos).
+Verificado: `./gradlew clean :app:testDebugUnitTest :app:assembleDebug` verde
+(250 tests JVM, 0 fallos) y en el telefono la pantalla abre desde el item "Trading Zone":
+cabecera con IP real, buscador con el catalogo de MEXC cargado, alta de tarjeta
+`BTC_USDT`, menu de broker con (Disponible)/(Verificando), panel de brokers y dialogo
+de claves. Sin claves la tarjeta muestra "Falta la key de MEXC", como en el escritorio.
 
 Falta para cerrar M1:
 - Verificacion en el telefono con las claves reales (posiciones, ordenes, saldos e
   historial de los tres brokers). La captura de pantalla no es posible: la seccion
   lleva `FLAG_SECURE` a proposito.
+- El primer arranque de la pestana se cerraba con `NoSuchMethodException:
+  TradeViewModel.<init>` porque KSP no habia generado el factory de Hilt en un build
+  incremental; un build limpio lo resuelve. Si vuelve a pasar, es eso y no la pantalla.
 
 ## Fases siguientes
 
