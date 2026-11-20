@@ -1,18 +1,30 @@
 package com.defitracker.app.tradedesk.data.broker
 
 import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.defitracker.app.tradedesk.domain.model.HistoryOrder
 import com.defitracker.app.tradedesk.domain.model.MarketContract
 import com.defitracker.app.tradedesk.domain.model.TradeBalance
+import com.defitracker.app.tradedesk.domain.model.TradeCloseIntent
 import com.defitracker.app.tradedesk.domain.model.TradeFunding
+import com.defitracker.app.tradedesk.domain.model.TradeMarginIntent
+import com.defitracker.app.tradedesk.domain.model.TradeModifyIntent
+import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
+import com.defitracker.app.tradedesk.domain.model.TradeOrderResult
 import com.defitracker.app.tradedesk.domain.model.TradePosition
+import com.defitracker.app.tradedesk.domain.model.TradeStop
 import com.defitracker.app.tradedesk.domain.model.TradeTicker
+import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
+import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 // Cliente de Bitunix Futures.
@@ -25,6 +37,14 @@ class BitunixTradeClient(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val nonce: () -> String = { UUID.randomUUID().toString().replace("-", "") }
 ) : TradeBrokerClient(TradeBrokers.BITUNIX) {
+
+    // Contrato del par (cacheado): lo pide cada apertura.
+    private val contractCache = ConcurrentHashMap<String, MarketContract>()
+    // Modo de posicion: HEDGE o ONE_WAY. Define si la orden lleva `tradeSide`.
+    @Volatile
+    private var modoCache: String? = null
+    // Apalancamiento ya puesto por par (60 s): no se reenvia en cada orden.
+    private val leverageCache = ConcurrentHashMap<String, Pair<Int, Long>>()
 
     // ------------------------------------------------------------------ firma
     private fun headers(params: Map<String, Any?>, body: String): Map<String, String> {
@@ -66,14 +86,22 @@ class BitunixTradeClient(
     private suspend fun getData(path: String, params: Map<String, Any?> = emptyMap()): JsonObject? =
         unwrap(signedGet(path, params))
 
+    // POST firmado: la firma va sobre el JSON compacto del cuerpo.
+    private suspend fun postJson(path: String, payload: JsonObject): JsonObject? {
+        val body = payload.toString()
+        return unwrap(post(path, body, headers(emptyMap(), body)))
+    }
+
     // ---------------------------------------------------------------- publico
     suspend fun ticker(symbol: String): TradeTicker {
-        val data = getData(
+        // El endpoint real devuelve `data` como LISTA suelta, no como objeto:
+        // se lee el elemento crudo y `rows()` acepta las dos formas. Con `getData`
+        // (solo objetos) la lista se descartaba y la tarjeta se quedaba en "—".
+        val response = signedGet(
             "/api/v1/futures/market/tickers",
             mapOf("symbols" to TradeSymbols.bitunix(symbol))
         )
-        val row = data?.get("tickers")?.rows()?.firstOrNull()
-            ?: data?.rows()?.firstOrNull()
+        val row = data(response)?.rows()?.firstOrNull()
             ?: return TradeTicker(TradeSymbols.display(symbol), 0.0, 0.0)
         val last = row.num("lastPrice")
         val open = row.num("open")
@@ -125,6 +153,7 @@ class BitunixTradeClient(
                 positionId = row.str("positionId").ifEmpty { row.str("id") },
                 fee = abs(row.num("fee", "totalFee")),
                 funding = abs(row.num("funding")),
+                margin = row.num("margin", "im", "marginAmount"),
                 openedAt = row.num("ctime", "createTime").toLong()
             )
         }
@@ -145,7 +174,9 @@ class BitunixTradeClient(
                 timeMs = row.num("ctime", "createTime").toLong(),
                 tp = row.num("tpPrice", "takeProfitPrice"),
                 sl = row.num("slPrice", "stopLossPrice"),
-                orderId = row.str("orderId")
+                orderId = row.str("orderId"),
+                leverage = row.num("leverage", default = 1.0).toInt().coerceAtLeast(1),
+                contractSize = 1.0
             )
         }
     }
@@ -208,6 +239,302 @@ class BitunixTradeClient(
             nextAtSeconds = if (next > 0.0) next / 1000.0 else 0.0,
             cycleHours = (row?.num("fundingInterval") ?: 8.0).toInt()
         )
+    }
+
+    // ------------------------------------------------------------------ escritura
+    // Cantidad que se enviaria con ese nocional (DRY-RUN y resumen).
+    suspend fun sizeFor(symbol: String, notional: Double, price: Double): Double {
+        val contract = contract(symbol)
+        val qty = TradeSizing.qty(contract.qtyStep, contract.qtyPrecision, notional, price)
+        if (qty <= 0.0) throw TradeBrokerError("La cantidad quedo en 0: subí el tamaño", broker = exchange)
+        return qty
+    }
+
+    // Contrato del par: el que manda para el step y las precisiones.
+    suspend fun contract(symbol: String): MarketContract {
+        val clave = TradeSymbols.bitunix(symbol)
+        contractCache[clave]?.let { return it }
+        val response = signedGet("/api/v1/futures/market/trading_pairs", mapOf("symbols" to clave))
+        val row = data(response)?.rows()?.firstOrNull { TradeSymbols.canonical(it.str("symbol")) == clave }
+            ?: throw TradeBrokerError("Bitunix no devolvio el contrato de $symbol.", broker = exchange)
+        val contract = MarketContract(
+            symbol = clave,
+            baseCoin = row.str("base"),
+            quoteCoin = row.str("quote"),
+            contractSize = 1.0,
+            maxLeverage = row.num("maxLeverage", default = 1.0).toInt(),
+            priceScale = row.num("quotePrecision", default = 4.0).toInt(),
+            qtyStep = row.num("minTradeVolume", default = 0.0001),
+            qtyPrecision = row.num("basePrecision", default = 4.0).toInt()
+        )
+        contractCache[clave] = contract
+        return contract
+    }
+
+    // HEDGE o ONE_WAY. Si la consulta falla se usa HEDGE (el escritorio igual).
+    suspend fun positionMode(): String {
+        modoCache?.let { return it }
+        return try {
+            val data = getData("/api/v1/futures/account/position_mode")
+            val modo = data?.str("positionMode")?.uppercase()?.takeIf { it.isNotEmpty() } ?: "HEDGE"
+            modoCache = modo
+            modo
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            modoCache = "HEDGE"
+            "HEDGE"
+        }
+    }
+
+    // El apalancamiento ya puesto no se vuelve a poner (cada viaje cuesta).
+    private suspend fun setLeverage(symbol: String, leverage: Int) {
+        val clave = TradeSymbols.bitunix(symbol)
+        val puesto = leverageCache[clave]
+        val ahora = System.nanoTime() / 1_000_000L
+        if (puesto != null && puesto.first == leverage && ahora - puesto.second < 60_000L) return
+        val payload = JsonObject()
+        payload.addProperty("symbol", clave)
+        payload.addProperty("leverage", leverage)
+        payload.addProperty("marginCoin", "USDT")
+        postJson("/api/v1/futures/account/change_leverage", payload)
+        leverageCache[clave] = leverage to ahora
+    }
+
+    // Abrir a mercado o limite. (V) bitunix.py: open_market
+    suspend fun openOrder(intent: TradeOpenIntent): TradeOrderResult {
+        val contract = contract(intent.symbol)
+        val precioLimite = intent.price ?: 0.0
+        val limite = precioLimite > 0.0
+        val px = if (limite) {
+            precioLimite
+        } else {
+            intent.refPrice.takeIf { it > 0.0 } ?: ticker(intent.symbol).price
+        }
+        if (px <= 0.0) throw TradeBrokerError("Sin precio para calcular la cantidad", broker = exchange)
+        val qty = TradeSizing.qty(contract.qtyStep, contract.qtyPrecision, intent.notional, px)
+        if (qty <= 0.0) throw TradeBrokerError("La cantidad quedo en 0: subí el tamaño", broker = exchange)
+        setLeverage(intent.symbol, intent.leverage)
+        val payload = JsonObject()
+        payload.addProperty("symbol", TradeSymbols.bitunix(intent.symbol))
+        payload.addProperty("qty", TradeSizing.decimalText(qty, 8))
+        payload.addProperty("side", if (intent.side == "LONG") "BUY" else "SELL")
+        payload.addProperty("orderType", if (limite) "LIMIT" else "MARKET")
+        if (positionMode() == "HEDGE") payload.addProperty("tradeSide", "OPEN")
+        if (limite) {
+            payload.addProperty("price", TradeSizing.priceText(precioLimite, contract.priceScale))
+            payload.addProperty("effect", "GTC")
+        }
+        intent.tp?.let {
+            payload.addProperty("tpPrice", TradeSizing.priceText(it, contract.priceScale))
+            payload.addProperty("tpStopType", "LAST_PRICE")
+            payload.addProperty("tpOrderType", "MARKET")
+        }
+        intent.sl?.let {
+            payload.addProperty("slPrice", TradeSizing.priceText(it, contract.priceScale))
+            payload.addProperty("slStopType", "LAST_PRICE")
+            payload.addProperty("slOrderType", "MARKET")
+        }
+        val data = postJson("/api/v1/futures/trade/place_order", payload)
+        return TradeOrderResult(data?.str("orderId") ?: "?", qty, px)
+    }
+
+    // Cerrar una posicion. Sin cantidad ni precio va por `flash_close_position`
+    // (mercado, total): es la via que no tiene la ambiguedad del `side`.
+    // (V) bitunix.py: close_position
+    suspend fun closeOrder(intent: TradeCloseIntent): TradeOrderResult {
+        val contract = contract(intent.symbol)
+        val precioLimite = intent.price ?: 0.0
+        val limite = precioLimite > 0.0
+        val hold = if (intent.holdQty > 0.0) intent.holdQty else intent.qty
+        val qty = if (intent.qty > 0.0) intent.qty else hold
+        if (qty <= 0.0 || qty > hold) {
+            throw TradeBrokerError(
+                "Cantidad a cerrar invalida: $qty de $hold monedas.",
+                broker = exchange
+            )
+        }
+        if (!limite && intent.qty <= 0.0) {
+            val payload = JsonObject()
+            payload.addProperty("positionId", intent.positionId)
+            postJson("/api/v1/futures/trade/flash_close_position", payload)
+            return TradeOrderResult(intent.positionId, qty, intent.refPrice)
+        }
+        val px = if (limite) precioLimite else (intent.refPrice.takeIf { it > 0.0 } ?: ticker(intent.symbol).price)
+        val payload = JsonObject()
+        payload.addProperty("symbol", TradeSymbols.bitunix(intent.symbol))
+        payload.addProperty("qty", TradeSizing.decimalText(qty, 8))
+        // BUY cierra long / SELL cierra short
+        payload.addProperty("side", if (intent.side == "LONG") "BUY" else "SELL")
+        payload.addProperty("orderType", if (limite) "LIMIT" else "MARKET")
+        payload.addProperty("reduceOnly", true)
+        payload.addProperty("positionId", intent.positionId)
+        if (positionMode() == "HEDGE") payload.addProperty("tradeSide", "CLOSE")
+        if (limite) {
+            payload.addProperty("price", TradeSizing.priceText(precioLimite, contract.priceScale))
+            payload.addProperty("effect", "GTC")
+        }
+        val data = postJson("/api/v1/futures/trade/place_order", payload)
+        return TradeOrderResult(data?.str("orderId") ?: "?", qty, px)
+    }
+
+    // ------------------------------------------------- M3: TP/SL, margen, ordenes
+    // TP/SL vigentes. Llegan partidos en dos registros (uno con `tpPrice` y otro
+    // con `slPrice`) que se juntan por simbolo. (V) bitunix.py: tpsl_list
+    suspend fun stops(): List<TradeStop> {
+        val response = signedGet("/api/v1/futures/tpsl/get_pending_orders", emptyMap())
+        val rows = data(response)?.rows().orEmpty()
+        val porSimbolo = LinkedHashMap<String, TradeStop>()
+        for (row in rows) {
+            val clave = TradeSymbols.canonical(row.str("symbol"))
+            if (clave.isEmpty()) continue
+            val previo = porSimbolo[clave]
+            porSimbolo[clave] = TradeStop(
+                exchange = exchange,
+                id = previo?.id?.takeIf { it.isNotEmpty() } ?: row.str("id", "orderId"),
+                positionId = previo?.positionId?.takeIf { it.isNotEmpty() } ?: row.str("positionId"),
+                symbol = TradeSymbols.display(clave),
+                tp = row.num("tpPrice", "takeProfitPrice").takeIf { it > 0.0 } ?: (previo?.tp ?: 0.0),
+                sl = row.num("slPrice", "stopLossPrice").takeIf { it > 0.0 } ?: (previo?.sl ?: 0.0)
+            )
+        }
+        return porSimbolo.values.toList()
+    }
+
+    // TP/SL a nivel de posicion (sin `qty`): al dispararse cierra la posicion
+    // entera. Exige al menos uno de los dos. (V) bitunix.py: tpsl_place
+    suspend fun placeTpsl(intent: TradeTpslIntent) {
+        val symbol = TradeSymbols.canonical(intent.symbol)
+        val payload = JsonObject()
+        payload.addProperty("symbol", symbol)
+        payload.addProperty("positionId", intent.positionId)
+        intent.tp?.let {
+            payload.addProperty("tpPrice", TradeSizing.priceText(it, contract(intent.symbol).priceScale))
+            payload.addProperty("tpStopType", "LAST_PRICE")
+        }
+        intent.sl?.let {
+            payload.addProperty("slPrice", TradeSizing.priceText(it, contract(intent.symbol).priceScale))
+            payload.addProperty("slStopType", "LAST_PRICE")
+        }
+        if (intent.tp == null && intent.sl == null) {
+            throw TradeBrokerError("Hay que indicar un TP o un SL", broker = exchange)
+        }
+        postJson("/api/v1/futures/tpsl/position/place_order", payload)
+    }
+
+    // Cancelar un stop: hay que mandar el simbolo. (V) bitunix.py: tpsl_cancel
+    suspend fun cancelStop(stopId: String, symbol: String) {
+        val payload = JsonObject()
+        payload.addProperty("symbol", TradeSymbols.canonical(symbol))
+        payload.addProperty("orderId", stopId)
+        postJson("/api/v1/futures/tpsl/cancel_order", payload)
+    }
+
+    // Cancelar ordenes: Bitunix pide el simbolo, asi que se agrupa por par.
+    // (V) bitunix.py: cancel
+    suspend fun cancelOrders(orders: List<Pair<String, String>>) {
+        val porSimbolo = orders
+            .filter { it.first.isNotEmpty() }
+            .groupBy({ TradeSymbols.canonical(it.second) }, { it.first })
+        for ((symbol, ids) in porSimbolo) {
+            if (symbol.isEmpty() || ids.isEmpty()) continue
+            val item = JsonArray()
+            ids.forEach { id -> item.add(JsonObject().apply { addProperty("orderId", id) }) }
+            val payload = JsonObject()
+            payload.addProperty("symbol", symbol)
+            payload.add("orderList", item)
+            postJson("/api/v1/futures/trade/cancel_orders", payload)
+        }
+    }
+
+    // Sin simbolo cancela todo. (V) bitunix.py: cancel_all
+    suspend fun cancelAllOrders() {
+        postJson("/api/v1/futures/trade/cancel_all_orders", JsonObject())
+    }
+
+    // El `amount` va con signo (negativo para quitar). (V) bitunix.py: change_margin
+    suspend fun changeMargin(intent: TradeMarginIntent) {
+        val delta = kotlin.math.abs(intent.amount) * if (intent.add) 1.0 else -1.0
+        val payload = JsonObject()
+        payload.addProperty("marginCoin", "USDT")
+        payload.addProperty("amount", TradeSizing.decimalText(delta, 8))
+        payload.addProperty("positionId", intent.positionId)
+        payload.addProperty("symbol", TradeSymbols.canonical(intent.symbol))
+        payload.addProperty("side", intent.side)
+        postJson("/api/v1/futures/account/adjust_position_margin", payload)
+    }
+
+    // No hay reverse nativo: se cierra a mercado y se abre la contraria. El
+    // cierre va con `place_order` + reduceOnly y **no** con flash close: despues
+    // de un flash close Bitunix rechaza la apertura del mismo par con 30016.
+    // (V) bitunix.py: reverse
+    suspend fun reverse(position: TradePosition) {
+        val symbol = TradeSymbols.canonical(position.symbol)
+        val largo = position.side == "LONG"
+        val hedge = positionMode() == "HEDGE"
+        val cierre = JsonObject()
+        cierre.addProperty("symbol", symbol)
+        cierre.addProperty("qty", TradeSizing.decimalText(position.qty, 8))
+        cierre.addProperty("side", if (largo) "SELL" else "BUY")
+        cierre.addProperty("orderType", "MARKET")
+        cierre.addProperty("reduceOnly", true)
+        cierre.addProperty("positionId", position.positionId)
+        if (hedge) cierre.addProperty("tradeSide", "CLOSE")
+        postJson("/api/v1/futures/trade/place_order", cierre)
+
+        esperarSinPosicion(symbol)
+
+        val apertura = JsonObject()
+        apertura.addProperty("symbol", symbol)
+        apertura.addProperty("qty", TradeSizing.decimalText(position.qty, 8))
+        apertura.addProperty("side", if (largo) "BUY" else "SELL")
+        apertura.addProperty("orderType", "MARKET")
+        if (hedge) apertura.addProperty("tradeSide", "OPEN")
+        try {
+            postJson("/api/v1/futures/trade/place_order", apertura)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: TradeBrokerError) {
+            throw TradeBrokerError(
+                "Se cerro la posicion pero no se pudo abrir la contraria: ${e.message}",
+                broker = exchange
+            )
+        }
+    }
+
+    // El cierre es asincrono: se espera a que la posicion desaparezca (4 s) antes
+    // de abrir la contraria, o el broker la rechaza. (V) _esperar_sin_posicion
+    private suspend fun esperarSinPosicion(symbol: String) {
+        val fin = System.currentTimeMillis() + 4_000L
+        while (System.currentTimeMillis() < fin) {
+            val abiertas = positions().any {
+                TradeSymbols.canonical(it.symbol) == TradeSymbols.canonical(symbol)
+            }
+            if (!abiertas) return
+            delay(250)
+        }
+    }
+
+    // Edicion nativa, sin cancelar y reenviar. (V) bitunix.py: modify_order
+    suspend fun modifyOrder(intent: TradeModifyIntent) {
+        val symbol = TradeSymbols.canonical(intent.symbol)
+        val scale = contract(intent.symbol).priceScale
+        val payload = JsonObject()
+        payload.addProperty("orderId", intent.orderId)
+        payload.addProperty("symbol", symbol)
+        payload.addProperty("qty", TradeSizing.decimalText(intent.qty, 8))
+        payload.addProperty("price", TradeSizing.priceText(intent.price, scale))
+        intent.tp?.let {
+            payload.addProperty("tpPrice", TradeSizing.priceText(it, scale))
+            payload.addProperty("tpStopType", "LAST_PRICE")
+            payload.addProperty("tpOrderType", "MARKET")
+        }
+        intent.sl?.let {
+            payload.addProperty("slPrice", TradeSizing.priceText(it, scale))
+            payload.addProperty("slStopType", "LAST_PRICE")
+            payload.addProperty("slOrderType", "MARKET")
+        }
+        postJson("/api/v1/futures/trade/modify_order", payload)
     }
 
     private fun isOk(root: JsonObject): Boolean {

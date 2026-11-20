@@ -28,8 +28,25 @@ data class TradePosition(
     val positionId: String,
     val fee: Double,
     val funding: Double,
-    val openedAt: Long
-)
+    // Margen puesto en la posicion (USDT): el dialogo de margen muestra con
+    // cuanto cuenta hoy.
+    val margin: Double = 0.0,
+    val openedAt: Long,
+    // Paso del cierre parcial: 1 contrato en MEXC, el qtyStep del par en los
+    // otros dos. Lo llena la sesion con el catalogo.
+    val qtyStep: Double = 1.0,
+    // Tamaño del contrato (MEXC BTC_USDT = 0,0001 BTC; los otros dos = 1). Lo
+    // llena la sesion con el catalogo: sin el, el nocional de MEXC sale 10.000
+    // veces mas grande (contratos x precio en vez de monedas x precio).
+    val contractSize: Double = 1.0,
+    // Decimales del precio del par: el break-even y el TP/SL se redondean con
+    // esta escala. La llena la sesion con el catalogo.
+    val priceScale: Int = 2
+) {
+    // Nocional en USDT: una posicion de MEXC viene en contratos.
+    // (V) tabla_posiciones.py: notional = cantidad * contractSize * marca
+    val notional: Double get() = qty * contractSize * entryPrice
+}
 
 // Orden viva
 data class TradeOpenOrder(
@@ -43,8 +60,15 @@ data class TradeOpenOrder(
     val timeMs: Long,
     val tp: Double,
     val sl: Double,
-    val orderId: String
-)
+    val orderId: String,
+    // El editor de ordenes necesita estos dos para prefijar el monto y para
+    // reenviar la orden con el mismo tamaño.
+    val leverage: Int = 1,
+    val contractSize: Double = 1.0
+) {
+    // Nocional de la orden en USDT (MEXC cuenta contratos).
+    val notional: Double get() = qty * contractSize * price
+}
 
 // Saldo de la cuenta de futuros
 data class TradeBalance(

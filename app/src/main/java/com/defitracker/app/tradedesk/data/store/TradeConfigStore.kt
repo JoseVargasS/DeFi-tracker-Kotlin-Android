@@ -48,6 +48,22 @@ class TradeConfigStore @Inject constructor(
         tmp.renameTo(file)
     }
 
+    // Importar el config.json del PC: se valida parseando con las mismas reglas
+    // de compatibilidad y se guarda normalizado. Devuelve las tarjetas o null si
+    // el archivo no es un config.
+    // (V) plan §7.1: import desde el PC
+    fun importText(text: String): TradeConfig? {
+        val root = try {
+            Gson().fromJson(text, JsonObject::class.java)
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+        val cards = root.getAsJsonArray("cards") ?: return null
+        val config = TradeConfig(cards.mapNotNull { readCard(it) })
+        write(config)
+        return config
+    }
+
     private fun readCard(element: com.google.gson.JsonElement?): TradeCard? {
         val obj = element?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
         val symbol = obj.optString("symbol").orEmpty()

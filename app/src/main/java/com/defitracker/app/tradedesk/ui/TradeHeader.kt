@@ -3,6 +3,7 @@ package com.defitracker.app.tradedesk.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,15 +14,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,9 +53,16 @@ fun TradeHeader(
     balances: Map<String, Double>,
     ip: TradeIp,
     connected: (String) -> Boolean,
+    dryRun: Boolean,
+    onDryRun: (Boolean) -> Unit,
     onBrokers: () -> Unit,
+    onImport: () -> Unit,
+    vigilando: Boolean,
+    onToggleWatch: () -> Unit,
     onCopyIp: () -> Unit
 ) {
+    // menu de "Importar del PC" y "Vigilar en segundo plano"
+    var menu by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -67,12 +86,61 @@ fun TradeHeader(
             TextButton(onClick = onBrokers) {
                 Text("Brokers", color = Color.White, fontSize = 12.sp)
             }
-            // DRY-RUN: en esta fase no se envia nada, asi que va siempre activo
+            // import del PC y vigilancia en segundo plano, en un menu aparte
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Más opciones",
+                        tint = TextGray,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Importar del PC", fontSize = 13.sp) },
+                        onClick = {
+                            menu = false
+                            onImport()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (vigilando) "Dejar de vigilar" else "Vigilar en segundo plano",
+                                fontSize = 13.sp
+                            )
+                        },
+                        onClick = {
+                            menu = false
+                            onToggleWatch()
+                        }
+                    )
+                }
+            }
+            // DRY-RUN: switch dorado. En REAL las ordenes si se envian.
+            // (V) qt/ventana.py: chk_dry
             Text(
-                text = "DRY-RUN",
-                color = AppGold,
+                text = if (dryRun) "DRY-RUN" else "REAL",
+                color = if (dryRun) AppGold else com.defitracker.app.ui.theme.AppRed,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
+            )
+            Switch(
+                checked = dryRun,
+                onCheckedChange = onDryRun,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = AppGold,
+                    checkedTrackColor = AppGold.copy(alpha = 0.25f),
+                    uncheckedThumbColor = com.defitracker.app.ui.theme.AppRed,
+                    uncheckedTrackColor = com.defitracker.app.ui.theme.AppRed.copy(alpha = 0.25f)
+                ),
+                modifier = Modifier
+                    .size(width = 44.dp, height = 24.dp)
+                    // el texto de al lado no se asocia solo: se lo damos al switch
+                    .semantics {
+                        contentDescription = if (dryRun) "DRY-RUN activo" else "REAL"
+                    }
             )
         }
 

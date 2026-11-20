@@ -53,6 +53,10 @@ class TradeState {
     val historyLoading = MutableStateFlow(false)
     val historyMore = MutableStateFlow(false)
 
+    // DRY-RUN: arranca siempre encendido en cada arranque en frio y no se
+    // persiste. En REAL las ordenes si se envian.
+    val dryRun = MutableStateFlow(true)
+
     // Canal de eventos: lo que se avisa una vez (error, aviso del archivo).
     val events = Channel<TradeEvent>(Channel.BUFFERED)
 }

@@ -1,8 +1,12 @@
 package com.defitracker.app.tradedesk.ui
 
 import androidx.lifecycle.ViewModel
+import com.defitracker.app.tradedesk.controller.TradeBatchController
 import com.defitracker.app.tradedesk.data.keys.TradeKeyStore
 import com.defitracker.app.tradedesk.data.keys.TradeKeys
+import com.defitracker.app.tradedesk.domain.model.CardForm
+import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
+import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
 import com.defitracker.app.tradedesk.session.TradeSession
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,7 +33,51 @@ class TradeViewModel @Inject constructor(
     fun setExchange(cardId: String, exchange: String) = session.setExchange(cardId, exchange)
     fun setHistoryVisible(visible: Boolean) = session.setHistoryVisible(visible)
     fun loadMoreHistory() = session.loadMoreHistory()
+    fun refreshNow() = session.refreshNow()
+    fun keysChanged() = session.keysChanged()
     fun connected(broker: String): Boolean = gateway.connected(broker)
+
+    // Escrituras: la UI confirma y el controller decide que se envia.
+    fun setDryRun(dry: Boolean) = session.setDryRun(dry)
+    fun setStatus(texto: String) = session.setStatus(texto)
+    fun openMarket(exchange: String, symbol: String, form: CardForm, side: String) =
+        session.openMarket(exchange, symbol, form, side)
+
+    fun closePosition(position: TradePosition, pct: Double, price: Double? = null) =
+        session.closePosition(position, pct, price)
+
+    fun closeSelected(positions: List<TradePosition>) = session.closeSelected(positions)
+    fun closeAll() = session.closeAll()
+
+    // Gestion de riesgo: pasa con DRY-RUN.
+    fun applyTpsl(position: TradePosition, tp: Double?, sl: Double?) =
+        session.applyTpsl(position, tp, sl)
+
+    fun breakEven(position: TradePosition) = session.breakEven(position)
+    fun breakEvenAll(positions: List<TradePosition>) = session.breakEvenAll(positions)
+    fun changeMargin(position: TradePosition, amount: Double, add: Boolean) =
+        session.changeMargin(position, amount, add)
+
+    // Ordenes vivas: cancelar y modificar.
+    fun cancelOrder(order: TradeOpenOrder) = session.cancelOrder(order)
+    fun cancelAllOrders(orders: List<TradeOpenOrder>) = session.cancelAllOrders(orders)
+    fun nativeModify(exchange: String): Boolean = gateway.nativeModify(exchange)
+    fun modifyOrder(
+        order: TradeOpenOrder,
+        monto: Double,
+        price: Double?,
+        tp: Double?,
+        sl: Double?
+    ) = session.modifyOrder(order, monto, price, tp, sl)
+
+    // M4: reverse y lote.
+    fun reverse(position: TradePosition) = session.reverse(position)
+    fun sendBatch(items: List<TradeBatchController.Item>) = session.sendBatch(items)
+
+    // M5: import del PC.
+    fun importar(texto: String): String = session.importar(texto)
+    fun updateCard(cardId: String, leverage: String, marginMode: String, sizeMode: String) =
+        session.updateCard(cardId, leverage, marginMode, sizeMode)
 
     // Guarda las claves y las prueba contra la cuenta del broker: si no
     // responde, se borran y se avisa (como en el escritorio).
@@ -38,6 +86,7 @@ class TradeViewModel @Inject constructor(
         gateway.reloadKeys()
         return try {
             gateway.positions(broker)
+            session.keysChanged()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

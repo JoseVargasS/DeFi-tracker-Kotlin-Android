@@ -18,8 +18,11 @@ data class MarketContract(
     // MEXC
     val minVol: Double = 1.0,
     val volUnit: Double = 1.0,
+    val volScale: Int = 0,
+    val maxVol: Double = 0.0,
     // Bitunix
     val qtyStep: Double = 0.0001,
+    val qtyPrecision: Int = 8,
     // BingX
     val minQty: Double = 0.0001,
     val minNotional: Double = 0.0

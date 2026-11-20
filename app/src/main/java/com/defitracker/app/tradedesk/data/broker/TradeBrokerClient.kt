@@ -93,4 +93,19 @@ abstract class TradeBrokerClient(val exchange: String) {
             .build()
         return execute(request)
     }
+
+    // BingX manda los POST en la query con el cuerpo vacio: con
+    // "application/json" el broker responde 109400.
+    protected suspend fun postQuery(
+        path: String,
+        query: Map<String, String>,
+        headers: Map<String, String> = emptyMap()
+    ): TradeResponse {
+        val request = Request.Builder()
+            .url(url(path, query))
+            .headers(headers.toHeaders())
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        return execute(request)
+    }
 }

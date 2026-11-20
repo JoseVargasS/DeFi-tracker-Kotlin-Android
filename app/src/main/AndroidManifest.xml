@@ -35,6 +35,12 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- M6: solo lectura, mantiene posiciones y PnL con la app cerrada -->
+        <service
+            android:name=".tradedesk.service.TradeWatchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
     </application>
 
 </manifest>

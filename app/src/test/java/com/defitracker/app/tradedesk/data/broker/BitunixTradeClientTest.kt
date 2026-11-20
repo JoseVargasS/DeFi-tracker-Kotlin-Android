@@ -62,6 +62,25 @@ class BitunixTradeClientTest {
         assertTrue(request.getHeader("User-Agent")!!.contains("Chrome"))
     }
 
+    // El endpoint real contesta `data` como lista suelta (comprobado contra
+    // fapi.bitunix.com): con el parseo que solo aceptaba objetos la tarjeta se
+    // quedaba sin precio para siempre.
+    @Test
+    fun `el ticker real llega como lista suelta`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"msg\":\"Success\",\"data\":[{\"symbol\":\"BTCUSDT\"," +
+                    "\"markPrice\":\"63458.2\",\"lastPrice\":\"63462.1\",\"open\":\"64632\"}]}"
+            )
+        )
+
+        val ticker = client.ticker("BTC_USDT")
+
+        assertEquals(63462.1, ticker.price, 0.0)
+        // (63462.1 - 64632) / 64632 * 100
+        assertEquals(-1.81009407, ticker.changePct, 1e-8)
+    }
+
     @Test
     fun `las posiciones llevan la firma aunque las publique el mismo endpoint`() = runBlocking {
         server.enqueue(MockResponse().setBody("{\"code\":0,\"data\":[]}"))

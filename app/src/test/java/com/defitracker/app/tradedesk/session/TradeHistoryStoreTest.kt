@@ -5,10 +5,17 @@ import com.defitracker.app.tradedesk.domain.archive.TradeArchive
 import com.defitracker.app.tradedesk.domain.model.HistoryOrder
 import com.defitracker.app.tradedesk.domain.model.MarketContract
 import com.defitracker.app.tradedesk.domain.model.TradeBalance
+import com.defitracker.app.tradedesk.domain.model.TradeCloseIntent
 import com.defitracker.app.tradedesk.domain.model.TradeFunding
+import com.defitracker.app.tradedesk.domain.model.TradeMarginIntent
+import com.defitracker.app.tradedesk.domain.model.TradeModifyIntent
+import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
+import com.defitracker.app.tradedesk.domain.model.TradeOrderResult
 import com.defitracker.app.tradedesk.domain.model.TradePosition
+import com.defitracker.app.tradedesk.domain.model.TradeStop
 import com.defitracker.app.tradedesk.domain.model.TradeTicker
+import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +53,35 @@ class TradeHistoryStoreTest {
         override suspend fun assets(exchange: String): List<TradeBalance> = emptyList()
         override suspend fun funding(exchange: String, symbol: String) = TradeFunding(0.0, 0.0, 8)
         override suspend fun contracts(exchange: String): Map<String, MarketContract> = emptyMap()
+
+        // escrituras: el historial no las usa
+        override suspend fun price(exchange: String, symbol: String): Double = 1.0
+
+        override suspend fun previewSize(
+            exchange: String,
+            symbol: String,
+            notional: Double,
+            price: Double
+        ): Double = 0.0
+
+        override suspend fun openOrder(intent: TradeOpenIntent) =
+            TradeOrderResult("1", 0.0, 0.0)
+
+        override suspend fun closeOrder(intent: TradeCloseIntent) =
+            TradeOrderResult("2", 0.0, 0.0)
+
+        override suspend fun closeAll(exchange: String): List<String> = emptyList()
+
+        // M3: la gestion no la usa el historial
+        override suspend fun stops(exchange: String): List<TradeStop> = emptyList()
+        override suspend fun placeTpsl(intent: TradeTpslIntent) {}
+        override suspend fun cancelStop(exchange: String, stopId: String, symbol: String) {}
+        override suspend fun cancelOrders(exchange: String, orders: List<Pair<String, String>>) {}
+        override suspend fun cancelAllOrders(exchange: String) {}
+        override suspend fun changeMargin(intent: TradeMarginIntent) {}
+        override suspend fun reverse(position: TradePosition) {}
+        override suspend fun modifyNative(intent: TradeModifyIntent) {}
+        override fun nativeModify(exchange: String): Boolean = false
     }
 
     private fun orden(

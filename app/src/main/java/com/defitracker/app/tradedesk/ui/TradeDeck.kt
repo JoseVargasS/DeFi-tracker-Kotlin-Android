@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -44,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeSymbols
+import com.defitracker.app.tradedesk.domain.model.CardForm
 import com.defitracker.app.tradedesk.session.TradeCardState
+import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.CardBg
@@ -65,7 +69,13 @@ fun TradeDeck(
     onAdd: () -> Unit,
     onRemove: (TradeCardState) -> Unit,
     onMove: (TradeCardState, Int) -> Unit,
-    onExchange: (TradeCardState, String) -> Unit
+    onExchange: (TradeCardState, String) -> Unit,
+    onPersist: (TradeCardState, String, String, String) -> Unit,
+    onSubmit: (TradeCardState, String, CardForm) -> Unit,
+    onLote: (TradeCardState, String, CardForm?) -> Unit,
+    onSendAll: () -> Unit,
+    loteCount: Int,
+    onError: (String) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { cards.size + 1 })
 
@@ -74,7 +84,10 @@ fun TradeDeck(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(196.dp)
+                // alto medido en el telefono: cabecera compacta + 3 bloques
+                // (apalancamiento, ajustes, importes) + linea de lote/cuenta +
+                // botones. Antes eran 292 dp con scroll interno.
+                .height(276.dp)
         ) { page ->
             if (page < cards.size) {
                 TradeCardView(
@@ -85,30 +98,56 @@ fun TradeDeck(
                     connected = connected,
                     onRemove = { onRemove(cards[page]) },
                     onMove = { destino -> onMove(cards[page], destino) },
-                    onExchange = { broker -> onExchange(cards[page], broker) }
+                    onExchange = { broker -> onExchange(cards[page], broker) },
+                    onPersist = { lev, margen, modo ->
+                        onPersist(cards[page], lev, margen, modo)
+                    },
+                    onSubmit = { side, form -> onSubmit(cards[page], side, form) },
+                    onLote = { side, form -> onLote(cards[page], side, form) },
+                    onError = onError
                 )
             } else {
                 AddPairCard(onAdd = onAdd)
             }
         }
-        // indicador de paginas
+        // indicador de paginas + ENVIAR TODAS (las tarjetas con lado elegido)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
+                .padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(cards.size + 1) { indice ->
-                val activo = pagerState.currentPage == indice
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .size(if (activo) 7.dp else 5.dp)
-                        .clip(CircleShape)
-                        .background(if (activo) AppGreen else LineDiv)
-                )
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(cards.size + 1) { indice ->
+                    val activo = pagerState.currentPage == indice
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .size(if (activo) 7.dp else 5.dp)
+                            .clip(CircleShape)
+                            .background(if (activo) AppGreen else LineDiv)
+                    )
+                }
             }
+            Text(
+                text = "ENVIAR TODAS ($loteCount)",
+                color = if (loteCount > 0) Color.Black else TextGray,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (loteCount > 0) AppGold else InputBg)
+                    .clickable(
+                        enabled = loteCount > 0,
+                        role = androidx.compose.ui.semantics.Role.Button
+                    ) { onSendAll() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            )
         }
     }
 }
@@ -154,7 +193,11 @@ private fun TradeCardView(
     connected: (String) -> Boolean,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
-    onExchange: (String) -> Unit
+    onExchange: (String) -> Unit,
+    onPersist: (String, String, String) -> Unit,
+    onSubmit: (String, CardForm) -> Unit,
+    onLote: (String, CardForm?) -> Unit,
+    onError: (String) -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     var brokerMenu by remember { mutableStateOf(false) }
@@ -167,7 +210,11 @@ private fun TradeCardView(
         colors = CardDefaults.cardColors(containerColor = CardBg),
         shape = RoundedCornerShape(12.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = card.contract?.displayName ?: symbol,
@@ -267,7 +314,7 @@ private fun TradeCardView(
                 Text(
                     text = if (card.price > 0.0) TradeFormat.price(card.price) else "—",
                     color = Color.White,
-                    fontSize = 24.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.weight(1f))
@@ -275,19 +322,51 @@ private fun TradeCardView(
                     Text(
                         text = TradeFormat.pct(card.changePct),
                         color = if (card.changePct >= 0.0) AppGreen else AppRed,
-                        fontSize = 13.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = resumenTarjeta(card, availability, connected),
-                color = TextGray,
-                fontSize = 12.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            Spacer(modifier = Modifier.height(2.dp))
+            // la linea de contexto tambien se ancla a los dos extremos: par y
+            // tamaño del contrato a la izquierda, tope de apalancamiento a la
+            // derecha. Sin huecos muertos.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = resumenTarjeta(card, availability, connected),
+                    color = TextGray,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                card.contract?.maxLeverage?.takeIf { it > 0 }?.let { tope ->
+                    Text(
+                        text = "máx ${tope}x",
+                        color = TextGray,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(LineDiv)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            TradeCardForm(
+                card = card,
+                available = card.available,
+                brokerConnected = card.card.exchange.isNotEmpty() && connected(card.card.exchange),
+                onPersist = onPersist,
+                onSubmit = onSubmit,
+                onError = onError,
+                onLote = onLote
             )
         }
     }
@@ -307,9 +386,6 @@ private fun resumenTarjeta(
     if (estado == false) return "Par no disponible en los futuros de este broker"
     val contrato = card.contract ?: return "Verificando contrato de futuros…"
     if (estado == null) return "Verificando contrato de futuros…"
-    val apalancamiento = if (contrato.maxLeverage > 0) "${contrato.maxLeverage}x" else ""
     val unidad = "1 = ${TradeFormat.qty(contrato.contractSize)} ${contrato.baseCoin}"
-    return listOf(apalancamiento, unidad)
-        .filter { it.isNotEmpty() }
-        .joinToString(" · ")
+    return "${card.card.symbol} · $unidad"
 }

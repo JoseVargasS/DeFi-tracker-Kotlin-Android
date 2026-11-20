@@ -1,6 +1,7 @@
 package com.defitracker.app.tradedesk.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,17 +9,28 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,14 +39,19 @@ import androidx.compose.ui.unit.sp
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeDates
 import com.defitracker.app.tradedesk.domain.TradeFormat
+import com.defitracker.app.tradedesk.domain.TradeForms
 import com.defitracker.app.tradedesk.domain.model.OperationRow
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.ui.theme.AppGold
+import com.defitracker.app.ui.theme.AppGreen
+import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.CardBg
+import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.LineDiv
 import com.defitracker.app.ui.theme.SurfaceColor
 import com.defitracker.app.ui.theme.TextGray
+import kotlin.math.ceil
 
 // Las cuatro pestanas de la mesa: como en el escritorio, cada una es una
 // lista (no una tabla), con la misma informacion y el mismo orden.
@@ -48,9 +65,23 @@ fun TradeTabs(
     history: List<OperationRow>,
     historyLoading: Boolean,
     historyMore: Boolean,
+    selected: Set<String>,
     tab: Int,
     onTab: (Int) -> Unit,
     onLoadMore: () -> Unit,
+    onRefresh: () -> Unit,
+    onToggle: (TradePosition) -> Unit,
+    onClose: (TradePosition, Double, Double?) -> Unit,
+    onCloseSelected: () -> Unit,
+    onCloseAll: () -> Unit,
+    onTpsl: (TradePosition) -> Unit,
+    onBreakEven: (TradePosition) -> Unit,
+    onBreakEvenAll: () -> Unit,
+    onMargin: (TradePosition) -> Unit,
+    onReverse: (TradePosition) -> Unit,
+    onCancelOrder: (TradeOpenOrder) -> Unit,
+    onCancelAllOrders: () -> Unit,
+    onEditOrder: (TradeOpenOrder) -> Unit,
     onMessage: (TradeMessage) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -85,10 +116,38 @@ fun TradeTabs(
             }
         }
         when (tab) {
-            0 -> PositionsTab(positions)
-            1 -> OrdersTab(orders)
-            2 -> HistoryTab(history, historyLoading, historyMore, onLoadMore)
-            else -> CalendarTab(history, historyLoading, historyMore, onLoadMore, onMessage)
+            0 -> Column(modifier = Modifier.weight(1f)) {
+                PositionsTab(
+                    positions = positions,
+                    selected = selected,
+                    onToggle = onToggle,
+                    onClose = onClose,
+                    onTpsl = onTpsl,
+                    onBreakEven = onBreakEven,
+                    onMargin = onMargin,
+                    onReverse = onReverse,
+                    modifier = Modifier.weight(1f)
+                )
+                PositionsBar(
+                    marcadas = selected.size,
+                    total = positions.size,
+                    onCloseSelected = onCloseSelected,
+                    onBreakEvenAll = onBreakEvenAll,
+                    onCloseAll = onCloseAll
+                )
+            }
+            1 -> OrdersTab(
+                orders = orders,
+                onCancel = onCancelOrder,
+                onCancelAll = onCancelAllOrders,
+                onEdit = onEditOrder
+            )
+            2 -> TradePullRefresh(refreshing = historyLoading, onRefresh = onRefresh) {
+                HistoryTab(history, historyLoading, historyMore, onLoadMore)
+            }
+            else -> TradePullRefresh(refreshing = historyLoading, onRefresh = onRefresh) {
+                CalendarTab(history, historyLoading, historyMore, onLoadMore, onMessage)
+            }
         }
     }
 }
@@ -96,8 +155,19 @@ fun TradeTabs(
 // ------------------------------------------------------------------ posiciones
 
 @Composable
-fun PositionsTab(positions: List<TradePosition>) {
+fun PositionsTab(
+    positions: List<TradePosition>,
+    selected: Set<String>,
+    onToggle: (TradePosition) -> Unit,
+    onClose: (TradePosition, Double, Double?) -> Unit,
+    onTpsl: (TradePosition) -> Unit,
+    onBreakEven: (TradePosition) -> Unit,
+    onMargin: (TradePosition) -> Unit,
+    onReverse: (TradePosition) -> Unit,
+    modifier: Modifier = Modifier
+) {
     LazyColumn(
+        modifier = modifier,
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -118,17 +188,94 @@ fun PositionsTab(positions: List<TradePosition>) {
             items = positions,
             key = { _, posicion -> "${posicion.exchange}|${posicion.symbol}|${posicion.positionId}" }
         ) { _, posicion ->
-            PositionRow(posicion)
+            PositionRow(
+                posicion = posicion,
+                marcada = clavePosicion(posicion) in selected,
+                onToggle = { onToggle(posicion) },
+                onClose = { pct, precio -> onClose(posicion, pct, precio) },
+                onTpsl = { onTpsl(posicion) },
+                onBreakEven = { onBreakEven(posicion) },
+                onMargin = { onMargin(posicion) },
+                onReverse = { onReverse(posicion) }
+            )
+        }
+    }
+}
+
+// La barra de abajo: cerrar las marcadas, ponerlas a BE y cerrar todo.
+// (V) plan §8.3
+@Composable
+private fun PositionsBar(
+    marcadas: Int,
+    total: Int,
+    onCloseSelected: () -> Unit,
+    onBreakEvenAll: () -> Unit,
+    onCloseAll: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SurfaceColor)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Button(
+            onClick = onCloseSelected,
+            enabled = marcadas > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = InputBg, contentColor = Color.White),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text("Cerrar ($marcadas)", fontSize = 11.sp, maxLines = 1)
+        }
+        Button(
+            onClick = onBreakEvenAll,
+            enabled = marcadas > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = InputBg, contentColor = AppGold),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text("BE ($marcadas)", fontSize = 11.sp, maxLines = 1)
+        }
+        Button(
+            onClick = onCloseAll,
+            enabled = total > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = AppRed, contentColor = Color.White),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text("CERRAR TODO", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun PositionRow(posicion: TradePosition) {
+private fun PositionRow(
+    posicion: TradePosition,
+    marcada: Boolean,
+    onToggle: () -> Unit,
+    onClose: (Double, Double?) -> Unit,
+    onTpsl: () -> Unit,
+    onBreakEven: () -> Unit,
+    onMargin: () -> Unit,
+    onReverse: () -> Unit
+) {
+    var pct by remember { mutableStateOf(100f) }
+    // cierre a mercado (por defecto) o limite con precio
+    var limite by remember { mutableStateOf(false) }
+    var precio by remember { mutableStateOf("") }
     val lado = posicion.side.uppercase()
-    val nocional = posicion.qty * posicion.entryPrice
+    val nocional = posicion.notional
     val tp = if (posicion.tp > 0.0) TradeFormat.price(posicion.tp) else "—"
     val sl = if (posicion.sl > 0.0) TradeFormat.price(posicion.sl) else "—"
+    val unidad = if (posicion.exchange == TradeBrokers.MEXC) "contratos" else "monedas"
+    val paso = if (posicion.qtyStep > 0.0) posicion.qtyStep else 1.0
+    val vol = TradeForms.closeVolume(posicion.qty, pct.toDouble(), paso)
+    // el % mas chico que todavia deja una unidad entera: por debajo, cerrar
+    // redondearia a 0 y el boton se apaga
+    val minPct = if (posicion.qty > paso) {
+        ceil(paso / posicion.qty * 100.0).toInt().coerceIn(1, 100)
+    } else {
+        100
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = CardBg),
@@ -137,6 +284,11 @@ private fun PositionRow(posicion: TradePosition) {
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = marcada,
+                    onCheckedChange = { onToggle() },
+                    modifier = Modifier.size(28.dp)
+                )
                 Text(
                     text = posicion.symbol,
                     color = Color.White,
@@ -201,6 +353,76 @@ private fun PositionRow(posicion: TradePosition) {
             )
             TradeField("TP / SL", "TP: Last=$tp    SL: Last=$sl")
             TradeField("Margen", posicion.marginMode.ifEmpty { "Aislado" })
+
+            // gestion de la posicion: TP/SL, break-even y margen (pasa con DRY-RUN)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TradeMini("TP/SL", onTpsl)
+                TradeMini("BE", onBreakEven)
+                TradeMini("Margen", onMargin)
+                TradeMini("Reverse", onReverse)
+            }
+
+            Spacer(modifier = Modifier.padding(vertical = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Slider(
+                    value = pct,
+                    onValueChange = { pct = it },
+                    valueRange = 0f..100f,
+                    steps = 19,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${pct.toInt()}%",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.width(44.dp)
+                )
+            }
+            Text(
+                text = if (vol > 0.0) {
+                    "Cierra ${TradeFormat.qty(vol)} $unidad"
+                } else {
+                    "mínimo $minPct% para 1 $unidad"
+                },
+                color = if (vol > 0.0) TextGray else AppGold,
+                fontSize = 11.sp
+            )
+
+            // mercado o limite: el cierre con precio tambien existe
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TradeMini(if (limite) "Límite" else "Mercado") { limite = !limite }
+                if (limite) {
+                    TradeInput(
+                        value = precio,
+                        onValueChange = { precio = it },
+                        modifier = Modifier.weight(1f),
+                        numeric = true,
+                        placeholder = "Precio de cierre"
+                    )
+                }
+            }
+
+            val precioLimite = if (limite) TradeForms.parseNumber(precio) else null
+            Button(
+                onClick = { onClose(pct.toDouble(), precioLimite?.takeIf { it > 0.0 }) },
+                // si ese % redondea a 0 no se puede cerrar: se explica arriba
+                enabled = vol > 0.0 && (!limite || (precioLimite ?: 0.0) > 0.0),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (posicion.pnl >= 0.0) AppGreen else AppRed,
+                    contentColor = if (posicion.pnl >= 0.0) Color.Black else Color.White
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Cerrar $lado",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -208,18 +430,29 @@ private fun PositionRow(posicion: TradePosition) {
 // -------------------------------------------------------------------- órdenes
 
 @Composable
-fun OrdersTab(orders: List<TradeOpenOrder>) {
+fun OrdersTab(
+    orders: List<TradeOpenOrder>,
+    onCancel: (TradeOpenOrder) -> Unit,
+    onCancelAll: () -> Unit,
+    onEdit: (TradeOpenOrder) -> Unit
+) {
     LazyColumn(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text(
-                text = "${orders.size} pendientes",
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${orders.size} pendientes",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (orders.isNotEmpty()) {
+                    TradeMiniDanger("Cancelar todo") { onCancelAll() }
+                }
+            }
         }
         if (orders.isEmpty()) {
             item { Text("Sin órdenes pendientes", color = TextGray, fontSize = 12.sp) }
@@ -228,13 +461,21 @@ fun OrdersTab(orders: List<TradeOpenOrder>) {
             items = orders,
             key = { _, orden -> "${orden.exchange}|${orden.symbol}|${orden.orderId}" }
         ) { _, orden ->
-            OrderRow(orden)
+            OrderRow(
+                orden = orden,
+                onCancel = { onCancel(orden) },
+                onEdit = { onEdit(orden) }
+            )
         }
     }
 }
 
 @Composable
-private fun OrderRow(orden: TradeOpenOrder) {
+private fun OrderRow(
+    orden: TradeOpenOrder,
+    onCancel: () -> Unit,
+    onEdit: () -> Unit
+) {
     val lado = orden.side.uppercase()
     val esMexc = orden.exchange == TradeBrokers.MEXC
     val monto = orden.qty * orden.price
@@ -296,6 +537,45 @@ private fun OrderRow(orden: TradeOpenOrder) {
             )
             TradeField("TP / SL", "TP: Last=$tp    SL: Last=$sl")
             TradeField("Estado", orden.status.ifEmpty { "Pendiente" })
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TradeMini("Editar", onEdit)
+                TradeMiniDanger("Cancelar", onCancel)
+            }
         }
     }
+}
+
+// Un boton chico de la fila de posicion (TP/SL, BE, Margen).
+@Composable
+private fun TradeMini(texto: String, onClick: () -> Unit) {
+    Text(
+        text = texto,
+        color = AppGold,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(InputBg)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+// El mismo boton chico para lo destructivo (cancelar).
+@Composable
+private fun TradeMiniDanger(texto: String, onClick: () -> Unit) {
+    Text(
+        text = texto,
+        color = AppRed,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(InputBg)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
 }

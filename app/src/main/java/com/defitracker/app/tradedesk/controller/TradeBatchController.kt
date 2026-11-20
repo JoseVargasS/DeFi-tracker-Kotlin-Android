@@ -1,0 +1,145 @@
+package com.defitracker.app.tradedesk.controller
+
+import com.defitracker.app.tradedesk.data.broker.TradeTransportException
+import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeFormat
+import com.defitracker.app.tradedesk.domain.TradeRateGate
+import com.defitracker.app.tradedesk.domain.model.CardForm
+import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
+import com.defitracker.app.tradedesk.session.TradeBrokerGateway
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+
+// ENVIAR TODAS: una tarjeta por par, brokers en paralelo y, dentro de un broker,
+// las tarjetas en serie para respetar su ritmo. Un solo aviso al final, nunca un
+// modal por orden. (V) controller_lote.py
+class TradeBatchController(
+    private val gateway: TradeBrokerGateway,
+    private val scope: () -> CoroutineScope?,
+    private val refresh: suspend (String) -> Unit,
+    private val status: (String) -> Unit,
+    private val error: (String) -> Unit
+) {
+
+    // Una tarjeta del lote: su indice fija el orden del resumen.
+    data class Item(
+        val index: Int,
+        val exchange: String,
+        val symbol: String,
+        val side: String,
+        val form: CardForm
+    )
+
+    private enum class Estado { ENVIADA, SIMULADA, DESCONOCIDA, FALLIDA }
+
+    private data class Resultado(
+        val item: Item,
+        val estado: Estado,
+        val motivo: String = "",
+        val qty: Double = 0.0,
+        val precio: Double = 0.0
+    )
+
+    fun send(items: List<Item>, dry: Boolean) {
+        scope()?.launch {
+            if (items.isEmpty()) {
+                status("No hay tarjetas con lado elegido.")
+                return@launch
+            }
+            // un broker, un job: dentro van en serie con su propio ritmo
+            val resultados = coroutineScope {
+                items.groupBy { it.exchange }.map { (broker, grupo) ->
+                    async { enviarBroker(broker, grupo, dry) }
+                }.awaitAll().flatten()
+            }
+            val ordenados = resultados.sortedBy { it.item.index }
+            val titulo = when {
+                dry -> "DRY-RUN: no se envio nada"
+                ordenados.any { it.estado == Estado.DESCONOCIDA || it.estado == Estado.FALLIDA } ->
+                    "Lote con problemas"
+                else -> "Lote enviado"
+            }
+            val lineas = ordenados.map { linea(it) }
+            val texto = (listOf(titulo) + lineas).joinToString("\n")
+            if (titulo == "Lote enviado" || dry) status(texto) else error(texto)
+            items.map { it.exchange }.distinct().forEach { refresh(it) }
+        }
+    }
+
+    private suspend fun enviarBroker(
+        broker: String,
+        items: List<Item>,
+        dry: Boolean
+    ): List<Resultado> {
+        val ritmo = TradeRateGate.forBroker(broker)
+        val salida = mutableListOf<Resultado>()
+        for (item in items.sortedBy { it.index }) {
+            salida += enviarUno(item, dry, ritmo)
+        }
+        return salida
+    }
+
+    private suspend fun enviarUno(
+        item: Item,
+        dry: Boolean,
+        ritmo: TradeRateGate
+    ): Resultado {
+        val intent = TradeOpenIntent(
+            exchange = item.exchange,
+            symbol = item.symbol,
+            side = item.side,
+            notional = item.form.notional,
+            leverage = item.form.lev,
+            openType = item.form.openType,
+            tp = item.form.tp,
+            sl = item.form.sl,
+            price = item.form.price
+        )
+        return try {
+            if (dry) {
+                val px = item.form.price ?: gateway.price(item.exchange, item.symbol)
+                val qty = gateway.previewSize(item.exchange, item.symbol, item.form.notional, px)
+                Resultado(item, Estado.SIMULADA, qty = qty, precio = px)
+            } else {
+                ritmo.await()
+                val res = gateway.openOrder(intent)
+                Resultado(item, Estado.ENVIADA, qty = res.qty, precio = res.price)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e is TradeTransportException && !dry) {
+                Resultado(item, Estado.DESCONOCIDA, e.message.orEmpty())
+            } else {
+                Resultado(item, Estado.FALLIDA, e.message ?: "error")
+            }
+        }
+    }
+
+    // Una linea por tarjeta, como en el escritorio.
+    // (V) controller_lote.py: aviso
+    private fun linea(resultado: Resultado): String {
+        val simbolo = resultado.item.symbol
+        val lado = resultado.item.side
+        return when (resultado.estado) {
+            Estado.ENVIADA ->
+                "✓ $simbolo $lado: enviada (${TradeFormat.qty(resultado.qty)} @ " +
+                    "${TradeFormat.price(resultado.precio)})"
+            Estado.SIMULADA -> "simulada (no enviada)"
+            Estado.DESCONOCIDA ->
+                "? $simbolo $lado: estado desconocido, revisa Posiciones y Órdenes antes de reintentar"
+            Estado.FALLIDA -> "✗ $simbolo $lado: ${resultado.motivo}"
+        }
+    }
+
+    companion object {
+        // El aviso de la confirmacion: una fila por tarjeta.
+        fun filas(items: List<Item>): List<Pair<String, String>> = items.map {
+            "${it.symbol} · ${it.side}" to "${TradeFormat.usdt(it.form.size)} USDT"
+        }
+    }
+}
