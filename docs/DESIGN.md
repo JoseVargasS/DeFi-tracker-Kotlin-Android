@@ -102,6 +102,21 @@ without scrolling; do not grow them back into two-line rows.
 - Corner radii in use: `4.dp`–`6.dp` for small chips/tags, `8.dp` for pills and rows,
   `10.dp`–`12.dp` for sheets and cards. Stay in that set.
 - Dense rows: `8.dp` horizontal padding, `6.dp` vertical, `6.dp`–`8.dp` gaps between chips.
+- **Trade card** (`tradedesk/ui/TradeCardForm.kt` + `TradeDeck.kt`): one card per pager page, so
+  it has to fit without scrolling **and** use the full width. Fields are `30.dp` tall
+  (`BasicTextField` in an 8 dp-radius `InputBg` box, **not** `OutlinedTextField`: Material's is
+  56 dp and eats the card); toggles use one control, `TradeSegment`: an `InputBg` container with
+  `2.dp` padding, equal-weight cells, the selected cell in `AppGold.copy(alpha = .20f)` with gold
+  bold text (`26.dp` for ajustes, `30.dp` for apalancamiento). Never a row of chips that stops
+  mid-card: every band is anchored to both edges.
+  Layout: header (par + broker + precio + `par · 1 = tamaño` / `máx Nx`) → **3 bands** separated
+  by `8.dp` (`3.dp` inside a band): apalancamiento · [margen|modo|tipo] · importes
+  (tamaño/precio/TP/SL, weights) → the line with the **lote** segment (`—|LONG|SHORT`, `24.dp`)
+  and the account (`{qty} {unidad} · {nocional} USDT`) → the two side buttons at `40.dp`.
+  Card is **276 dp** in a **276 dp** pager; measured on the phone, not guessed. The `Column`
+  keeps `verticalScroll` only as a font-scale safety net — if the card scrolls again, the
+  layout grew, not the screen. `ENVIAR TODAS (n)` lives next to the page dots, so it costs no
+  height.
 - Shared components live in `presentation/components/OptionPillGrid.kt`:
   `PillOption` (data), `PillGrid` (selectable grid used by the indicator sheet), and
   `SheetSectionTitle`. Sheet layout primitives (grid cells, dividers, chart resize divider) are
