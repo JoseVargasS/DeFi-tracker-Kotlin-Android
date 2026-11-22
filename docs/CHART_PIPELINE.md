@@ -282,12 +282,12 @@ instead of staying painted forever. The confirmed list is untouched by this rule
 | `RsiCalcTest`, `MacdCalcTest`, `SignalsTest`, `SmcTest`, `RsiDivTest` (5) | the pure math the chart depends on |
 | `DrawOverlayCodecTest` (4) | drawing overlay persistence codec (text annotations included) |
 | `ChartHighlightTest` (6) | highlights carry a real `dataIndex` (`setDataIndex`, never the 3-arg constructor), so `CombinedData` lookup cannot throw (§3) |
-| `LiveCandleBucketTest` (5) | the synthesized in-progress bucket: phase, UTC month start for `1mo`, no-op for sources that already publish it |
+| `LiveCandleBucketTest` (10) | the synthesized in-progress bucket: phase, UTC month start for `1mo`, no-op for sources that already publish it, and the candle already formed before the first paint |
 | `PriceFormatTest` (4) | the chart decimal bands (`priceDecimals`, `formatRepositoryPrice`) |
 | `FuturesKlineMappingTest` (4) | `ascendingRows()` / `toAscendingRows()` keep Bitunix and BingX pages chronological |
 | `TradingViewBarTest` (4) | `tvBar()` accepts 5- and 6-field bars (dominance has no volume) |
 | `LivePriceFeedTest` (7) | the socket freshness guard: a dead socket must fall back to REST instead of freezing the price |
-| `ChartIntervalsTest` (6) | the timeframe mapping and the calendar aggregation shared by the chart and the alert scanner: the scanner must ask for the same candles the chart shows |
+| `ChartIntervalsTest` (14) | the timeframe mapping and the calendar aggregation shared by the chart and the alert scanner (the scanner must ask for the same candles the chart shows), plus the Y fit range and the history merge/prepend math |
 
 Any change to the tail, the gate or a series shape must keep these green; if a new series
 is added, extend `IndicatorTailTest` with its last-value comparison.
