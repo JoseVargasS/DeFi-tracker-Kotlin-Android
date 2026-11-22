@@ -77,4 +77,113 @@ class LiveCandleBucketTest {
 
         assertSame(rows, out)
     }
+
+    @Test
+    fun `la vela en curso se arma con el bucket antes del primer pintado`() {
+        val last = 1_700_000_040_000L
+        val now = last + 60_000 + 30_000
+        val rows = listOf(candle(last - 60_000, 99.0), candle(last, 101.0))
+        val bucket = com.defitracker.app.domain.model.LiveBucket(
+            startMs = last + 60_000,
+            open = 100.5,
+            high = 102.0,
+            low = 100.0,
+            close = 101.8,
+            volume = 12.0,
+            firstTradeMs = last + 60_000 + 200L,
+            lastTradeMs = now
+        )
+
+        val live = rows.withFormedLiveCandle("1m", price = 101.5, bucket = bucket, nowMs = now).last()
+
+        assertEquals(last + 60_000, live.time)
+        assertEquals(100.5, live.open, 0.0)
+        assertEquals(102.0, live.high, 0.0)
+        assertEquals(100.0, live.low, 0.0)
+        assertEquals(101.5, live.close, 0.0)
+        assertEquals(12.0, live.volume, 0.0)
+    }
+
+    @Test
+    fun `bucket de otro periodo ya no aplica y manda el precio`() {
+        val last = 1_700_000_040_000L
+        val now = last + 60_000 + 30_000
+        val rows = listOf(candle(last - 60_000, 99.0), candle(last, 101.0))
+        val staleBucket = com.defitracker.app.domain.model.LiveBucket(
+            startMs = last,
+            open = 90.0,
+            high = 95.0,
+            low = 89.0,
+            close = 91.0,
+            volume = 50.0,
+            firstTradeMs = last,
+            lastTradeMs = last
+        )
+
+        val live = rows.withFormedLiveCandle("1m", price = 102.0, bucket = staleBucket, nowMs = now).last()
+
+        assertEquals(last + 60_000, live.time)
+        assertEquals(101.0, live.open, 0.0)
+        assertEquals(102.0, live.close, 0.0)
+        assertEquals(102.0, live.high, 0.0)
+        assertEquals(101.0, live.low, 0.0)
+    }
+
+    @Test
+    fun `sin precio ni bucket la vela sigue plana`() {
+        val last = 1_700_000_040_000L
+        val now = last + 60_000 + 30_000
+        val rows = listOf(candle(last - 60_000, 99.0), candle(last, 101.0))
+
+        val live = rows.withFormedLiveCandle("1m", price = 0.0, bucket = null, nowMs = now).last()
+
+        assertEquals(101.0, live.open, 0.0)
+        assertEquals(101.0, live.close, 0.0)
+    }
+
+    // Serie con huecos: `withLiveCandle` no sintetiza vela, asi que la ultima
+    // esta CERRADA. Escribirle el precio le corrompia close/high/low.
+    @Test
+    fun `una vela cerrada no se toca aunque llegue precio nuevo`() {
+        val last = 1_700_000_040_000L
+        // hueco de 2 minutos: la serie no esta alineada y no se agrega vela
+        val rows = listOf(candle(last - 120_000, 98.0), candle(last, 101.0))
+        val now = last + 90_000
+
+        val out = rows.withFormedLiveCandle("1m", price = 105.0, bucket = null, nowMs = now)
+
+        assertEquals(2, out.size)
+        val ultima = out.last()
+        assertEquals(last, ultima.time)
+        assertEquals(101.0, ultima.close, 0.0)
+        assertEquals(101.0, ultima.high, 0.0)
+        assertEquals(101.0, ultima.low, 0.0)
+    }
+
+    // El socket puede alcanzar el bucket despues de su inicio: ahi no se sabe el
+    // open real y se usa el cierre de la vela anterior.
+    @Test
+    fun `el bucket que empieza tarde usa el cierre anterior como open`() {
+        val last = 1_700_000_040_000L
+        val now = last + 60_000 + 30_000
+        val rows = listOf(candle(last - 60_000, 99.0), candle(last, 101.0))
+        val bucket = com.defitracker.app.domain.model.LiveBucket(
+            startMs = last + 60_000,
+            open = 100.5,
+            high = 102.0,
+            low = 100.0,
+            close = 101.8,
+            volume = 12.0,
+            // primer trade 5 s despues del inicio: el open real se perdio
+            firstTradeMs = last + 60_000 + 5_000L,
+            lastTradeMs = now
+        )
+
+        val live = rows.withFormedLiveCandle("1m", price = 101.5, bucket = bucket, nowMs = now).last()
+
+        assertEquals(last + 60_000, live.time)
+        // open = cierre de la vela anterior, no el open del bucket
+        assertEquals(101.0, live.open, 0.0)
+        assertEquals(101.5, live.close, 0.0)
+    }
 }

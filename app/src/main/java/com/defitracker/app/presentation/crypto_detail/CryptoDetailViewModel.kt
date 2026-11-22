@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.defitracker.app.core.Brokers
 import com.defitracker.app.core.Timeframes
 import com.defitracker.app.data.repository.CryptoRepositoryImpl
+import com.defitracker.app.domain.model.LiveBucket
 import com.defitracker.app.domain.model.LiveQuote
 import com.defitracker.app.domain.model.PairDetail
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -173,6 +174,11 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private var tailSyncing = false
     // si el tail no trae vela nueva 3 cierres seguidos, full load de respaldo
     private var noNewCandleStreak = 0
+    // historia vieja bajo demanda: una pagina a la vez y se corta cuando el exchange no da mas
+    private var olderLoading = false
+    private var olderExhausted = false
+    private var lastOlderAt = 0L
+    private var olderJob: Job? = null
 
     init {
         _state.value = state.value.copy(symbol = symbol, source = source)
@@ -1046,6 +1052,19 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         if (!force && now - lastTfPickMs < 250L) return
         lastTfPickMs = now
         noNewCandleStreak = 0
+        val previous = _state.value
+        // misma par/TF/fuente: una recarga completa conserva la historia vieja ya cargada
+        val sameKey = previous.symbol == symbol && previous.source == source &&
+            previous.selectedInterval == normalizedInterval && previous.candles.isNotEmpty()
+        // TF/par nuevo: la historia vieja del anterior ya no aplica
+        if (!sameKey) {
+            olderJob?.cancel()
+            olderJob = null
+            olderLoading = false
+            olderExhausted = false
+            lastOlderAt = 0L
+            _state.value = _state.value.copy(prependedCount = 0, prependSeq = 0, historyExhausted = false)
+        }
         chartGen += 1
         val gen = chartGen
         // dataset nuevo (moneda/TF/recarga): el SMC cacheado ya no sirve
@@ -1144,10 +1163,25 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     if (candles.isNotEmpty()) extraSmcCandles[tf] = candles
                 }
                 if (gen != chartGen) return@launch
+                // vela en curso ya formada ANTES de pintar: el bucket del socket (Bitunix)
+                // o el precio que ya tenemos. Sin esto se veia nacer un palito plano y
+                // recien a los 2s el cuerpo real.
+                val liveNow = liveQuote?.priceValue?.takeIf { it > 0.0 }
+                    ?: _state.value.detail?.price?.toDoubleValue()?.takeIf { it > 0.0 }
+                    ?: 0.0
+                val liveBucketNow = if (source == Brokers.BITUNIX) {
+                    repository.liveBucket(symbol, normalizedInterval)
+                } else {
+                    null
+                }
                 val chartData = withContext(Dispatchers.Default) {
-                    val candles = rawKlines.toCandleList()
+                    val fresh = rawKlines.toCandleList()
                         .forSourceInterval(source, normalizedInterval)
-                        .withLiveCandle(normalizedInterval)
+                        .withFormedLiveCandle(normalizedInterval, liveNow, liveBucketNow)
+                    // recarga del mismo par/TF: lo ya retrocedido no se pierde
+                    val candles = capHistory(
+                        if (sameKey) mergeOlderCandles(previous.candles, fresh) else fresh
+                    )
 
                     if (candles.isEmpty()) {
                         return@withContext ChartComputation()
@@ -1186,6 +1220,91 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 if (gen == chartGen) {
                     _state.value = state.value.copy(isLoading = false, error = e.message ?: "Error")
                 }
+            }
+        }
+    }
+
+    // no hay mas velas atras: el chart marca la primera con el dino
+    private fun markOlderExhausted() {
+        olderExhausted = true
+        _state.value = _state.value.copy(historyExhausted = true)
+    }
+
+    // Historia vieja bajo demanda: al retroceder al borde izquierdo se pide la tanda
+    // anterior y se pega delante. El viewport lo compensa el chart (no salta).
+    fun loadOlderHistory() {
+        val current = _state.value
+        if (current.isLoading || current.candles.isEmpty()) return
+        if (olderLoading || olderExhausted) return
+        if (current.candles.size >= MAX_HISTORY_CANDLES) return
+        val now = System.currentTimeMillis()
+        if (now - lastOlderAt < OLDER_PAGE_COOLDOWN_MS) return
+        lastOlderAt = now
+        val interval = current.selectedInterval
+        val gen = chartGen
+        val before = olderBeforeTimeMs(current.candles.first().time, interval, source)
+        olderLoading = true
+        olderJob = viewModelScope.launch {
+            try {
+                val rows = repository.getOlderKlines(
+                    symbol,
+                    intervalForSource(source, interval),
+                    source,
+                    before,
+                    // TV entrega una foto: se pide el doble de lo que ya hay
+                    tvCountback = if (source == Brokers.TV) {
+                        (current.candles.size * 2).coerceAtMost(20_000)
+                    } else {
+                        0
+                    }
+                )
+                // null = la peticion fallo (red, 429, 401): eso NO es "no hay mas
+                // velas". No se marca agotado, asi el proximo gesto vuelve a pedir;
+                // el detalle del fallo ya queda en logNonFatal del repositorio.
+                if (rows == null) return@launch
+                if (rows.isEmpty()) {
+                    markOlderExhausted()
+                    return@launch
+                }
+                val older = withContext(Dispatchers.Default) {
+                    rows.toCandleList().forSourceInterval(source, interval)
+                }
+                if (gen != chartGen || _state.value.selectedInterval != interval) return@launch
+                val before0 = _state.value.candles
+                val merged = mergeOlderCandles(older, before0)
+                if (merged.size == before0.size) {
+                    // no habia nada mas atras de esa fecha: no se vuelve a pedir
+                    markOlderExhausted()
+                    return@launch
+                }
+                val candles = capHistory(merged)
+                // historia nueva a la izquierda: SMC y tails cacheados dejan de valer
+                closedCandleVersion++
+                val version = closedCandleVersion
+                val chartData = withContext(Dispatchers.Default) {
+                    val comp = candles.toChartComputation(
+                        interval, _prefs.value.mas, extraTfCandles.toMap(),
+                        closedVersion = version
+                    )
+                    overlaySmcConfluence(comp.smc)?.let { comp.copy(smc = it) } ?: comp
+                }
+                if (gen != chartGen || _state.value.selectedInterval != interval) return@launch
+                // el taker va por indice de vela: al prependear todos corren
+                val shift = candles.size - before0.size
+                val buy = _state.value.takerBuy.map { (i, v) -> (i + shift) to v }
+                val sell = _state.value.takerSell.map { (i, v) -> (i + shift) to v }
+                _state.value = _state.value.withComputation(chartData).copy(
+                    takerBuy = buy,
+                    takerSell = sell,
+                    prependedCount = shift,
+                    prependSeq = _state.value.prependSeq + 1
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logNonFatal("Older history failed for $symbol/$interval", e)
+            } finally {
+                olderLoading = false
             }
         }
     }
@@ -1524,6 +1643,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         // pulso: throttle entre recomputos + TTL de las 15m
         const val ANALYSIS_THROTTLE_MS = 15_000L
         const val ANALYSIS_TF_TTL_MS = 300_000L
+        // scroll hacia atras: una pagina por gesto, sin ametrallar al exchange
+        const val OLDER_PAGE_COOLDOWN_MS = 1_200L
     }
 
 }
@@ -1551,7 +1672,12 @@ data class CryptoDetailState(
     val selectedInterval: String = "15m",
     val daySubDollar: Boolean = false,
     val isLoading: Boolean = false,
-    val error: String = ""
+    val error: String = "",
+    // historia vieja pegada a la izquierda: cuantas velas y cuantas veces (seq)
+    val prependedCount: Int = 0,
+    val prependSeq: Int = 0,
+    // ya no hay velas mas atras: el chart marca la primera
+    val historyExhausted: Boolean = false
 )
 
 // Bitunix no publica la vela en curso (solo las cerradas). Sin el bucket vivo el tick
@@ -1576,6 +1702,46 @@ internal fun List<CandleData>.withLiveCandle(
     }
     if (bucket <= last.time) return this
     return this + CandleData(bucket, last.close, last.close, last.close, last.close)
+}
+
+// vela en curso ya formada para el primer pintado: con el bucket real del socket
+// (Bitunix) o, si no hay, con el precio que ya tenemos. Antes solo la armaba el tick
+// de 2s, asi que al entrar a un TF se veia nacer un palito plano.
+internal fun List<CandleData>.withFormedLiveCandle(
+    interval: String,
+    price: Double,
+    bucket: LiveBucket?,
+    nowMs: Long = System.currentTimeMillis()
+): List<CandleData> {
+    val live = withLiveCandle(interval, nowMs)
+    val last = live.lastOrNull() ?: return live
+    // Solo se forma la vela EN CURSO. Si la ultima de la serie esta cerrada
+    // (serie con huecos, el exchange aun no publico el bucket o el socket viene
+    // viejo), escribirle el precio le corrompe el close/high/low de una vela ya
+    // cerrada: se devuelve la serie tal cual.
+    if (last.time != Timeframes.bucketStartMs(interval, nowMs)) return live
+    if (bucket != null && bucket.startMs == last.time) {
+        // el open real solo se conoce si el socket alcanzo el inicio del bucket
+        val open = if (bucket.firstTradeMs - bucket.startMs <= 3_000L) {
+            bucket.open
+        } else {
+            live.getOrNull(live.size - 2)?.close ?: last.open
+        }
+        val close = if (price > 0.0) price else bucket.close
+        return live.dropLast(1) + last.copy(
+            open = open,
+            close = close,
+            high = maxOf(bucket.high, close),
+            low = minOf(bucket.low, close),
+            volume = bucket.volume
+        )
+    }
+    if (price <= 0.0) return live
+    return live.dropLast(1) + last.copy(
+        close = price,
+        high = maxOf(last.high, price),
+        low = minOf(last.low, price)
+    )
 }
 
 private fun monthStartUtc(ms: Long): Long {

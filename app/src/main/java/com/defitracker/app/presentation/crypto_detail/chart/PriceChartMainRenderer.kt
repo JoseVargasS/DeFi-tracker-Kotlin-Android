@@ -207,6 +207,51 @@ internal fun PriceCombinedChart.drawMaTfTags(canvas: Canvas, candles: List<Candl
     maTagTextPaint.color = GraphicsColor.WHITE
 }
 
+// marca la primera vela cuando ya no hay historia mas atras
+internal fun PriceCombinedChart.drawHistoryStart(canvas: Canvas, candles: List<CandleData>) {
+    if (!stateRef.value.historyExhausted || candles.isEmpty()) return
+    val contentLeft = viewPortHandler.contentLeft()
+    val contentRight = viewPortHandler.contentRight()
+    val contentTop = viewPortHandler.contentTop()
+    val contentBottom = viewPortHandler.contentBottom()
+    if (contentRight <= contentLeft || contentBottom <= contentTop) return
+    val pts = floatArrayOf(0f, candles.first().low.toFloat())
+    getTransformer(YAxis.AxisDependency.LEFT).pointValuesToPixel(pts)
+    // solo cuando el inicio esta a la vista
+    if (pts[0] < contentLeft - 1f || pts[0] > contentRight) return
+
+    val text = "Aquí empieza todo"
+    val textSize = maTagTextPaint.textSize
+    val icon = textSize * 1.3f
+    val padX = 10f
+    val padY = 7f
+    val h = max(icon, textSize) + padY * 2f
+    val w = padX * 2f + icon + 8f + maTagTextPaint.measureText(text)
+    // siempre a la izquierda de la vela 0: con la vela en el borde el chip se sale al
+    // margen del eje, pero nunca tapa la vela ni queda a su derecha
+    val left = pts[0] - 12f - w
+    if (left + w <= 2f) return
+    val top = ((contentTop + contentBottom) / 2f - h / 2f)
+        .coerceIn(contentTop + 2f, max(contentTop + 2f, contentBottom - h))
+    // rect propio: yTagRect lo comparten los tags de precio y sus hit tests
+    val chip = RectF(left, top, left + w, top + h)
+    canvas.drawRoundRect(chip, 8f, 8f, drawChipPaint)
+    historyDinoDrawable()?.let { dino ->
+        val iconTop = top + (h - icon) / 2f
+        dino.setBounds(
+            (left + padX).toInt(),
+            iconTop.toInt(),
+            (left + padX + icon).toInt(),
+            (iconTop + icon).toInt()
+        )
+        dino.draw(canvas)
+    }
+    val previousColor = maTagTextPaint.color
+    maTagTextPaint.color = GraphicsColor.parseColor(ChartColors.TEXT_SECONDARY_HEX)
+    canvas.drawText(text, left + padX + icon + 8f, top + h / 2f + textSize * 0.35f, maTagTextPaint)
+    maTagTextPaint.color = previousColor
+}
+
 // volumen taker apilado (buy abajo, sell arriba) al fondo del chart
 internal fun PriceCombinedChart.drawPriceChart(canvas: Canvas) {
     val entries = stateRef.value.candles
@@ -237,6 +282,7 @@ internal fun PriceCombinedChart.drawPriceChart(canvas: Canvas) {
         drawSmcBackground(canvas, entries, visibleStart, visibleEnd)
     }
     drawBaseChart(canvas)
+    drawHistoryStart(canvas, entries)
 
     var maxIndex = visibleStart
     var minIndex = visibleStart

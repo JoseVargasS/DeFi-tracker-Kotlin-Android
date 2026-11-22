@@ -92,7 +92,56 @@ Rules:
 - New dataset (first mount or new TF): `applySyncAndInitialZoom(resetViewport = true, ...)`
   → initial window = `INITIAL_VISIBLE_CANDLES` (100) candles, fitted Y.
 - Same dataset: `keepZoom` restores the user matrix; if the user is at the right edge,
-  the matrix is shifted by `delta * scaleX` so the live edge stays visible.
+  the matrix is shifted by `delta × px per candle` so the live edge stays visible.
+- History on demand: a pan/pinch that leaves `lowestVisibleX < max(100, 1.5 × visible
+  width)` asks the ViewModel for the previous batch. The trigger lives in
+  `refreshTouchMatrix`, which only runs on gestures — never on the first paint, where the
+  initial zoom is not applied yet and `lowestVisibleX` is 0 (firing there opened the chart
+  in the past). The batch is prepended by time (`mergeOlderCandles`, no duplicate at the
+  seam) and the viewport is preserved by `prependMatrixValues`: the zoom is rescaled by
+  `(new - 1) / (old - 1)` and the matrix is shifted by `prepended × px per candle`, so the
+  user keeps looking at the same candles with the same zoom. `MSCALE_X` is MPAndroidChart's
+  zoom over a base of `contentWidth / (n - 1)` pixels per candle, **not** pixels per candle
+  itself: shifting by `delta * MSCALE_X` over-shoots by `(n - 1) / contentWidth`, and not
+  rescaling the zoom pulls the chart back by that factor on every prepend.
+- One batch at a time (`olderLoading`) with a 1.2 s cooldown, and a per-TF "exhausted"
+  flag stops asking after the exchange successfully returns nothing. A **failed** request
+  is not "nothing": `getOlderKlines` returns `null` on error and the ViewModel leaves the
+  flag alone, so the next gesture retries; treating a timeout/429 as empty used to kill
+  scroll-back for that TF until the timeframe changed. Both the flag and the job reset on
+  a pair/TF/source change.
+- The requested edge is `first.time + bucket duration` for aggregated TFs (calendar 5d/2w
+  and MEXC with factor > 1), so the whole edge bucket is refetched; the merge drops the
+  repeated edge candle. Aggregated buckets are never half-rebuilt.
+- Hard cap of `MAX_HISTORY_CANDLES` (10 000) candles in memory: at the cap no further
+  batch is requested, and a batch that crosses it keeps the newest 10 000.
+- True exhaustion (`historyExhausted`, mirrored into `CryptoDetailState`) paints the start
+  of the data: `drawHistoryStart` puts a chip with the Twemoji sauropod
+  (`res/drawable/ic_dino_history.xml`, source in `docs/assets/`) and "Aquí empieza todo"
+  **to the left of candle 0**, only while that candle is on screen. The chip never covers
+  candle 0: when the candle sits at the left edge there is no room in the pane
+  (~57 px vs ~190 px wide) and the chip slides out into the chart's left axis margin,
+  partially cropped. Hitting the 10 000 cap is **not** exhaustion and paints nothing.
+- The "back to live" button (`jumpToLiveEdge`) restores both axes: it pans X to the last
+  candle **and** resets the Y matrix (`MSCALE_Y = 1`, `MTRANS_Y = 0`) while
+  `fitYAxisToCandles` re-fits the axis to the candles that will be visible
+  (`highestVisibleX - lowestVisibleX`). Panning only X brought the user back to the current
+  time at the price level they had scrolled to.
+- Prepending bumps `closedCandleVersion` (SMC + tails are recomputed whole) and shifts the
+  taker series indices by the prepended count: `takerBuy`/`takerSell` are keyed by candle
+  index, so without the shift the subchart painted bars on the wrong candles. Old candles
+  have no taker (the Binance Futures endpoint has no `endTime`); that is expected.
+- A `force` reload of the **same** pair/TF/source keeps the older candles already loaded
+  (merge by time); a new pair/TF/source starts clean.
+- TV does not paginate: it asks for `countback = min(size × 2, 20 000)` and the merge
+  decides whether that was the end.
+- The in-progress candle is already formed **before the first paint**
+  (`withFormedLiveCandle`): the Bitunix socket bucket when its `startMs` matches the last
+  candle, otherwise the price already in hand. Painting a flat candle and waiting for the
+  2 s tick is the regression that made every TF switch look like a bug. It only touches the
+  candle whose time is the **current bucket** (`Timeframes.bucketStartMs`): if the series
+  has gaps (or the exchange/socket is behind) the last candle is closed and its
+  close/high/low must not move.
 - `applySyncAndInitialZoom` repositions inside `post { }`. Anything that repositions the
   matrix must not race with that block (see §7).
 - Last used timeframe is remembered in `IndicatorPrefsRepository.lastChartInterval`

@@ -22,6 +22,16 @@ internal fun PriceCombinedChart.refreshTouchMatrix(matrix: Matrix) {
     viewPortHandler.matrixTouch.set(matrix)
     invalidate()
     syncSubCharts(this, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
+    // Cerca del borde izquierdo: pide la tanda anterior de velas. Solo se llega aca
+    // por gesto, nunca en el primer pintado (ahi el zoom inicial aun no se aplico y
+    // lowestVisibleX vale 0); el ViewModel filtra repeticiones con su cooldown.
+    val low = lowestVisibleX
+    val high = highestVisibleX
+    if (stateRef.value.candles.isNotEmpty() && high > low &&
+        low < maxOf(100f, 1.5f * (high - low))
+    ) {
+        onNeedOlder?.invoke()
+    }
 }
 
 // el resize (divisor de altos) recalcula ejes con toda la
@@ -89,9 +99,20 @@ internal fun PriceCombinedChart.jumpToLiveEdge() {
     val prevPx = floatArrayOf((last - 1).toFloat(), 0f)
     if (last > 0) trans.pointValuesToPixel(prevPx)
     val halfCandle = if (last > 0) abs(lastPx[0] - prevPx[0]) / 2f else 0f
+    // el pan no cambia el zoom X: esas mismas velas son las que se van a ver
+    val visible = (highestVisibleX - lowestVisibleX).roundToInt().coerceAtLeast(1)
+    // vuelve tambien al nivel de precio: si no, aterriza en el Y donde estabas
+    fitYAxisToCandles(candles, visible)
+    val matrix = Matrix(viewPortHandler.matrixTouch)
+    matrix.postTranslate(viewPortHandler.contentRight() - halfCandle - lastPx[0], 0f)
+    val vals = FloatArray(9)
+    matrix.getValues(vals)
+    vals[Matrix.MSCALE_Y] = 1f
+    vals[Matrix.MSKEW_Y] = 0f
+    vals[Matrix.MTRANS_Y] = 0f
+    matrix.setValues(vals)
     // mismo pan sin clamp de los gestos: deja la ultima vela pegada al borde
-    applyPan(viewPortHandler.contentRight() - halfCandle - lastPx[0], 0f)
-    invalidate()
+    refreshTouchMatrix(matrix)
 }
 
 internal fun PriceCombinedChart.measureAnchor(x: Float, y: Float): Pair<Int, Double>? {

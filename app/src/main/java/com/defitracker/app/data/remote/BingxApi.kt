@@ -20,6 +20,8 @@ interface BingxApi {
     suspend fun getKlines(
         @Query("symbol") symbol: String,
         @Query("interval") interval: String,
-        @Query("limit") limit: Int
+        @Query("limit") limit: Int,
+        // ms; permite pedir la pagina anterior cuando se retrocede en el chart
+        @Query("endTime") endTime: Long? = null
     ): BingxEnvelope<List<BingxKlineDto>>
 }

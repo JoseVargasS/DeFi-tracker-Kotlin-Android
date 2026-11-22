@@ -13,11 +13,14 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import com.defitracker.app.R
 import com.defitracker.app.presentation.crypto_detail.*
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.CombinedChart
@@ -373,6 +376,11 @@ internal class PriceCombinedChart(
         style = Paint.Style.FILL
     }
     internal val yTagRect = RectF()
+    // dino del inicio del historial, cargado una vez
+    private var historyDino: Drawable? = null
+    internal fun historyDinoDrawable(): Drawable? =
+        historyDino ?: ContextCompat.getDrawable(context, R.drawable.ic_dino_history)
+            ?.also { historyDino = it }
     internal val xTagRect = RectF()
     // boton "volver al presente" que reemplaza al tag cuando paneas atras (OKX)
     internal val lastPriceJumpRect = RectF()
@@ -451,6 +459,8 @@ internal class PriceCombinedChart(
     var onPositionCommit: ((String) -> Unit)? = null
     var onPositionTap: ((FibAnchor, Boolean) -> Unit)? = null
     var onPositionSelect: ((String?) -> Unit)? = null
+    // retrocedio hasta el borde izquierdo: pedir la pagina de historia anterior
+    var onNeedOlder: (() -> Unit)? = null
 
     internal val stateRef = mutableStateOf(initialState)
     internal val prefsRef = mutableStateOf(initialPrefs)

@@ -46,6 +46,85 @@ internal fun List<CandleData>.aggregateForInterval(interval: String): List<Candl
     }
 }
 
+// Historia vieja bajo demanda: pega la pagina anterior delante de la actual sin
+// duplicar el borde (los exchanges devuelven la vela del corte) ni desordenar.
+internal fun mergeOlderCandles(
+    older: List<CandleData>,
+    current: List<CandleData>
+): List<CandleData> {
+    if (older.isEmpty() || current.isEmpty()) return current
+    val known = current.mapTo(HashSet(current.size)) { it.time }
+    val head = older.filter { it.time < current.first().time && known.add(it.time) }
+    if (head.isEmpty()) return current
+    return head.sortedBy { it.time } + current
+}
+
+// tope de velas en memoria: mas atras que esto no aporta y cuesta RAM/CPU
+internal const val MAX_HISTORY_CANDLES = 10_000
+
+internal fun capHistory(candles: List<CandleData>): List<CandleData> =
+    if (candles.size > MAX_HISTORY_CANDLES) candles.takeLast(MAX_HISTORY_CANDLES) else candles
+
+// Antes de la primera vela. En TFs agregados (5d, 2w, MEXC con factor > 1) se
+// pide desde el borde del bucket para volver a bajar el bucket completo; el
+// merge descarta la vela de borde repetida.
+internal fun olderBeforeTimeMs(firstTime: Long, interval: String, source: String): Long {
+    if (firstTime <= 0L) return 0L
+    val mexcFactor = if (source == Brokers.MEXC) Timeframes.mexcKlinePlan(interval).second else 1
+    val aggregated = Timeframes.calendarAggregation(interval) != null || mexcFactor > 1
+    if (!aggregated) return firstTime
+    val bucket = if (source == Brokers.MEXC) {
+        val (base, factor) = Timeframes.mexcKlinePlan(interval)
+        Timeframes.mexcBaseDurationMs(base) * factor
+    } else {
+        candleDurationMs(interval)
+    }
+    return firstTime + bucket.coerceAtLeast(0L)
+}
+
+// Al prependear, todos los indices corren: la matriz se mueve lo mismo (px) para
+// que el usuario siga mirando las mismas velas en vez de saltar N al pasado.
+// Ojo: MSCALE_X de MPAndroidChart es un zoom sobre la base, no px por vela.
+// La base es contentWidth / (n - 1) (el rango X va de 0 a n-1).
+internal fun pixelsPerCandle(contentWidth: Float, candleCount: Int, scaleX: Float): Float =
+    if (candleCount > 1 && contentWidth > 0f) {
+        contentWidth / (candleCount - 1).toFloat() * scaleX
+    } else {
+        0f
+    }
+
+// Matrix.getValues(): 0 = MSCALE_X, 2 = MTRANS_X
+private const val M_SCALE_X = 0
+private const val M_TRANS_X = 2
+
+// Al prependear, la lista crece y la base (contentWidth / (n - 1)) encoge: sin
+// reescalar el zoom el chart se aleja solo. Se conserva el px por vela y la
+// matriz se corre lo mismo que los indices, para seguir mirando las mismas velas.
+internal fun prependMatrixValues(
+    vals: FloatArray,
+    prepended: Int,
+    oldCount: Int,
+    newCount: Int,
+    contentWidth: Float
+) {
+    if (prepended <= 0 || oldCount < 2 || newCount <= oldCount || contentWidth <= 0f) return
+    val pxPerCandle = pixelsPerCandle(contentWidth, oldCount, vals[M_SCALE_X])
+    vals[M_SCALE_X] *= (newCount - 1).toFloat() / (oldCount - 1).toFloat()
+    vals[M_TRANS_X] -= prepended * pxPerCandle
+}
+
+// Encuadre Y: ultimas `count` velas con 8% de aire. null si no hay rango real.
+internal fun yFitRange(candles: List<CandleData>, count: Int): Pair<Float, Float>? {
+    if (candles.isEmpty() || count < 1) return null
+    val win = candles.takeLast(count)
+    val lo = win.minOf { it.low }
+    val hi = win.maxOf { it.high }
+    if (!(hi > lo)) return null
+    val pad = (hi - lo) * 0.08
+    return (lo - pad).toFloat() to (hi + pad).toFloat()
+}
+
+
 // Bitunix no publica la vela en curso: el chart la sintetiza plana y la llena con el precio del
 // socket. El escaner la sintetiza con el precio REST para que el resultado sea el mismo.
 // En las fuentes que ya la traen (Binance, MEXC, BingX) esto es no-op.

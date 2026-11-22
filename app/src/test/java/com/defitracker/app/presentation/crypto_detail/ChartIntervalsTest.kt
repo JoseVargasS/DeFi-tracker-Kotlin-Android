@@ -2,6 +2,8 @@ package com.defitracker.app.presentation.crypto_detail
 
 import com.defitracker.app.core.Brokers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -85,5 +87,113 @@ class ChartIntervalsTest {
         val withLive = candles.withLiveCandlePrice("5m", price = 12.0, nowMs = now)
         assertEquals(3, withLive.size)
         assertTrue(withLive.last().close == 10.0)
+    }
+
+    @Test
+    fun `la historia vieja se pega delante sin duplicar el borde`() {
+        val current = listOf(
+            testCandle(2, 10.0, 11.0, 9.0, 10.5),
+            testCandle(3, 10.5, 12.0, 10.0, 11.5)
+        )
+        val older = listOf(
+            testCandle(0, 8.0, 9.0, 7.0, 8.5),
+            testCandle(1, 8.5, 10.0, 8.0, 10.0),
+            // el exchange repite la vela del corte
+            testCandle(2, 10.0, 11.0, 9.0, 10.5)
+        )
+
+        val merged = mergeOlderCandles(older, current)
+
+        assertEquals(4, merged.size)
+        assertEquals(listOf(0L, 60_000L, 120_000L, 180_000L), merged.map { it.time })
+        assertEquals(11.5, merged.last().close, 1e-9)
+    }
+
+    @Test
+    fun `sin nada mas atras la lista queda igual`() {
+        val current = listOf(testCandle(2, 10.0, 11.0, 9.0, 10.5))
+
+        assertSame(current, mergeOlderCandles(emptyList(), current))
+        assertSame(current, mergeOlderCandles(listOf(testCandle(2, 10.0, 11.0, 9.0, 10.5)), current))
+    }
+
+    @Test
+    fun `el borde de un TF normal se pide tal cual`() {
+        assertEquals(BASE, olderBeforeTimeMs(BASE, "5m", Brokers.BINANCE))
+        assertEquals(BASE, olderBeforeTimeMs(BASE, "1h", Brokers.MEXC))
+        assertEquals(BASE, olderBeforeTimeMs(BASE, "1d", Brokers.BITUNIX))
+    }
+
+    @Test
+    fun `un TF de calendario se pide desde el borde del bucket`() {
+        assertEquals(BASE + 432_000_000L, olderBeforeTimeMs(BASE, "5d", Brokers.BINANCE))
+        assertEquals(BASE + 1_209_600_000L, olderBeforeTimeMs(BASE, "2w", Brokers.BINGX))
+        assertEquals(0L, olderBeforeTimeMs(0L, "5d", Brokers.BINANCE))
+    }
+
+    @Test
+    fun `MEXC con factor mayor a uno rehace el bucket agregado`() {
+        // 6h se arma con 6 velas de 1h: el bucket real son 6 horas
+        assertEquals(BASE + 21_600_000L, olderBeforeTimeMs(BASE, "6h", Brokers.MEXC))
+        // factor 1: se pide desde la primera vela
+        assertEquals(BASE, olderBeforeTimeMs(BASE, "1h", Brokers.MEXC))
+    }
+
+    @Test
+    fun `el tope de historia conserva las velas mas nuevas`() {
+        val many = (0 until MAX_HISTORY_CANDLES + 5).map { i ->
+            testCandle(i, 1.0, 1.0, 1.0, 1.0)
+        }
+        val capped = capHistory(many)
+        assertEquals(MAX_HISTORY_CANDLES, capped.size)
+        assertEquals(many.last().time, capped.last().time)
+        val short = listOf(testCandle(0, 1.0, 1.0, 1.0, 1.0))
+        assertSame(short, capHistory(short))
+    }
+
+    @Test
+    fun `el prepend conserva el zoom y la vela del borde izquierdo`() {
+        // 1001 velas en 500px con zoom 1 = medio pixel por vela
+        assertEquals(0.5f, pixelsPerCandle(500f, 1001, 1f), 1e-6f)
+        assertEquals(0f, pixelsPerCandle(500f, 1, 1f), 0f)
+
+        // px(i) = i * (w / (n - 1)) * scale + trans; el borde izquierdo es px = 0
+        val width = 1000f
+        fun leftIndex(vals: FloatArray, n: Int): Float =
+            -vals[2] / (width / (n - 1) * vals[0])
+
+        val vals = FloatArray(9)
+        vals[0] = 20f
+        vals[2] = -2000f
+        val lowBefore = leftIndex(vals, 2000)
+        prependMatrixValues(vals, 1000, 2000, 3000, width)
+        assertEquals(lowBefore + 1000f, leftIndex(vals, 3000), 0.01f)
+        // mismo px por vela: el chart no se aleja solo al prependear
+        assertEquals(width / 1999f * 20f, width / 2999f * vals[0], 1e-3f)
+
+        // sin prepend no toca nada
+        val untouched = floatArrayOf(20f, 0f, -2000f)
+        prependMatrixValues(untouched, 0, 2000, 3000, width)
+        assertEquals(-2000f, untouched[2], 0f)
+        assertEquals(20f, untouched[0], 0f)
+    }
+
+    @Test
+    fun `el encuadre Y cubre las ultimas velas con aire`() {
+        assertNull(yFitRange(emptyList(), 100))
+        assertNull(yFitRange(candlesFromCloses(listOf(5.0)), 100))
+        val candles = listOf(
+            testCandle(0, 1.0, 1.0, 1.0, 1.0),
+            testCandle(1, 10.0, 12.0, 8.0, 10.0),
+            testCandle(2, 20.0, 22.0, 18.0, 20.0)
+        )
+        // solo la ultima: 18..22 -> 17.68 / 22.32
+        val one = yFitRange(candles, 1)!!
+        assertEquals(17.68f, one.first, 1e-4f)
+        assertEquals(22.32f, one.second, 1e-4f)
+        // la ventana incluye las dos ultimas: 8..22 -> 6.88 / 23.12
+        val two = yFitRange(candles, 2)!!
+        assertEquals(6.88f, two.first, 1e-4f)
+        assertEquals(23.12f, two.second, 1e-4f)
     }
 }

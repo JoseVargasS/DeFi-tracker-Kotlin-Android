@@ -189,6 +189,19 @@ internal class SubPanForwarder {
     }
 }
 
+// encuadre Y de las ultimas velas: primer montado y boton de volver al vivo
+internal fun BarLineChartBase<*>.fitYAxisToCandles(
+    candles: List<CandleData>,
+    count: Int = INITIAL_VISIBLE_CANDLES.toInt()
+) {
+    val (lo, hi) = yFitRange(candles, count) ?: return
+    axisLeft.axisMinimum = lo
+    axisLeft.axisMaximum = hi
+    axisRight.axisMinimum = lo
+    axisRight.axisMaximum = hi
+    isAutoScaleMinMaxEnabled = false
+}
+
 internal fun BarLineChartBase<*>.applySyncAndInitialZoom(
     data: List<*>,
     resetViewport: Boolean = false,
@@ -209,18 +222,7 @@ internal fun BarLineChartBase<*>.applySyncAndInitialZoom(
         viewPortHandler.setMinimumScaleY(1f)
         viewPortHandler.setMaximumScaleY(1_000_000f)
         if (fitYToCandles) {
-            val win = data.filterIsInstance<CandleData>()
-                .takeLast(INITIAL_VISIBLE_CANDLES.toInt().coerceAtLeast(1))
-            val lo = win.minOfOrNull { it.low } ?: 0.0
-            val hi = win.maxOfOrNull { it.high } ?: 0.0
-            if (hi > lo) {
-                val pad = (hi - lo) * 0.08
-                axisLeft.axisMinimum = (lo - pad).toFloat()
-                axisLeft.axisMaximum = (hi + pad).toFloat()
-                axisRight.axisMinimum = (lo - pad).toFloat()
-                axisRight.axisMaximum = (hi + pad).toFloat()
-                isAutoScaleMinMaxEnabled = false
-            }
+            fitYAxisToCandles(data.filterIsInstance<CandleData>())
         }
         if (!skipPositioning) {
             if (preserveTouchX && !resetViewport) {

@@ -855,6 +855,10 @@ fun PriceChart(
     // pa' saber si es primera carga o cambio de TF (lo unico que recentra)
     val lastCandleCount = remember { mutableStateOf(0) }
     val lastCandleInterval = remember { mutableStateOf("") }
+    // primera vela dibujada: distingue "llego historia vieja" de "crecio la cola"
+    val lastFirstCandleTime = remember { mutableStateOf(0L) }
+    // tanda de historia vieja ya aplicada al viewport
+    val lastPrependSeq = remember { mutableStateOf(0) }
     val drawingTool = remember { mutableStateOf(DrawingTool.NONE) }
     val showDrawingSheet = remember { mutableStateOf(false) }
     val showFibLevels = remember { mutableStateOf(false) }
@@ -1004,21 +1008,11 @@ fun PriceChart(
                     }
                 })
 
-                onChartGestureListener = object : OnChartGestureListener {
-                    override fun onChartGestureStart(me: android.view.MotionEvent?, lastPerformedGesture: ChartTouchListener.ChartGesture?) {}
-                    override fun onChartGestureEnd(me: android.view.MotionEvent?, lastPerformedGesture: ChartTouchListener.ChartGesture?) {}
-                    override fun onChartLongPressed(me: android.view.MotionEvent?) {}
-                    override fun onChartDoubleTapped(me: android.view.MotionEvent?) {}
-                    override fun onChartSingleTapped(me: android.view.MotionEvent?) {}
-                    override fun onChartFling(me1: android.view.MotionEvent?, me2: android.view.MotionEvent?, velocityX: Float, velocityY: Float) {}
-
-                    override fun onChartScale(me: android.view.MotionEvent?, scaleX: Float, scaleY: Float) {
-                        syncSubCharts(this@apply, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
-                    }
-                    override fun onChartTranslate(me: android.view.MotionEvent?, dX: Float, dY: Float) {
-                        syncSubCharts(this@apply, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
-                    }
-                }
+                // retroceder al borde izquierdo pide la pagina de historia anterior.
+                // El disparo vive en el onDraw del chart (ChartGestureController no
+                // llama a super, asi que los callbacks de gesto de MPAndroidChart no
+                // se disparan nunca).
+                onNeedOlder = { viewModel.loadOlderHistory() }
 
                 priceChartRef.value = this
                 // al completar el trazo se sale del modo colocacion solo
@@ -1355,17 +1349,46 @@ fun PriceChart(
                 val savedMatrix = if (keepZoom) Matrix(chart.viewPortHandler.matrixTouch) else null
                 val wasAtRight = keepZoom && delta > 0 &&
                     chart.highestVisibleX >= (lastCandleCount.value - 1f) - 1f
+                val firstTime = state.candles.firstOrNull()?.time ?: 0L
+                // historia vieja pegada a la izquierda: las velas que mirabas corrieron
+                // de indice, asi que el viewport corre lo mismo y no salta al pasado
+                val prepended = when {
+                    !keepZoom -> 0
+                    state.prependSeq != lastPrependSeq.value -> state.prependedCount
+                    lastFirstCandleTime.value > 0L &&
+                        firstTime > 0L && firstTime < lastFirstCandleTime.value ->
+                        (state.candles.size - lastCandleCount.value).coerceAtLeast(0)
+                    else -> 0
+                }
                 chart.notifyDataSetChanged()
                 chart.invalidate()
                 if (keepZoom && savedMatrix != null) {
-                    if (wasAtRight) {
-                        // siguiendo el vivo, corre a la izquierda las que entraron
+                    // el zoom no es px/vela: la base es el ancho de contenido entre n-1 velas
+                    val oldCount = lastCandleCount.value
+                    fun shiftedMatrix(): Matrix {
                         val vals = FloatArray(9)
                         savedMatrix.getValues(vals)
-                        vals[Matrix.MTRANS_X] = vals[Matrix.MTRANS_X] - delta * vals[Matrix.MSCALE_X]
-                        val shifted = Matrix()
-                        shifted.setValues(vals)
-                        chart.viewPortHandler.matrixTouch.set(shifted)
+                        val width = chart.viewPortHandler.contentWidth()
+                        if (prepended > 0) {
+                            prependMatrixValues(vals, prepended, oldCount, state.candles.size, width)
+                        } else {
+                            vals[Matrix.MTRANS_X] -=
+                                delta * pixelsPerCandle(width, state.candles.size, vals[Matrix.MSCALE_X])
+                        }
+                        return Matrix().apply { setValues(vals) }
+                    }
+                    if (wasAtRight || prepended > 0) {
+                        // siguiendo el vivo, o historia vieja a la izquierda: corre la matriz
+                        chart.viewPortHandler.matrixTouch.set(shiftedMatrix())
+                        if (prepended > 0) {
+                            // alignViewportXWith recalcula los offsets despues de este bloque:
+                            // se re-ancla con el ancho de contenido definitivo
+                            chart.post {
+                                chart.viewPortHandler.matrixTouch.set(shiftedMatrix())
+                                chart.invalidate()
+                                syncSubCharts(chart, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
+                            }
+                        }
                     } else {
                         chart.viewPortHandler.matrixTouch.set(savedMatrix)
                     }
@@ -1389,6 +1412,8 @@ fun PriceChart(
                 lastPrefsKey.value = prefsKey
                 lastCandleCount.value = state.candles.size
                 lastCandleInterval.value = state.selectedInterval
+                lastFirstCandleTime.value = state.candles.firstOrNull()?.time ?: 0L
+                lastPrependSeq.value = state.prependSeq
             }
             // panes con el mismo rect X para que la cruz del overlay calce en todos (OKX)
             chart.alignViewportXWith(isNewDataset && !tfSwitching, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)

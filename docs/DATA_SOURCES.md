@@ -275,7 +275,12 @@ alone leaves the list non-chronological. Both are therefore sorted by time at th
 uses) because the app expects ascending order. Bitunix pages backwards with
 `endTime = oldest - 1` (its `endTime` is inclusive; reusing it would repeat a candle).
 800+ candles would need a fourth call and they are not worth it: `INITIAL_VISIBLE_CANDLES`
-is 100 and the live candle comes from the socket.
+is 100 and the live candle comes from the socket. Scroll back is what brings more:
+`getOlderKlines(symbol, interval, source, beforeTimeMs, tvCountback)` fetches exactly one
+page (Binance `endTime`, MEXC `end`, Bitunix `endTime`, BingX `endTime` + a local
+`< beforeTimeMs` filter because the endpoint may ignore it). It never writes
+`klineCache`. TV has no "older page": it asks `TradingViewClient` for
+`countback = min(size × 2, 20 000)` and the merge decides whether that was the end.
 
 Their history is shallower than Binance on purpose, and neither needs a socket. A 4th
 Bitunix page is the upgrade path if a user ever asks for more history.

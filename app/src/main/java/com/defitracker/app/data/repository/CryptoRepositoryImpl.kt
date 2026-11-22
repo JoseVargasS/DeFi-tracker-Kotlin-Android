@@ -358,6 +358,48 @@ class CryptoRepositoryImpl @Inject constructor(
         }
     }
 
+    // una pagina de historia vieja para el scroll hacia atras: no toca el cache del chart.
+    // Devuelve `null` cuando la peticion FALLO (timeout, 429, 401...): eso no es
+    // "no hay mas velas", y confundirlos dejaba el retroceso muerto para ese TF.
+    suspend fun getOlderKlines(
+        symbol: String,
+        interval: String,
+        source: String,
+        beforeTimeMs: Long,
+        // TV no pagina: se pide una foto mas grande y el merge decide si es el final
+        tvCountback: Int = 0
+    ): List<List<Any>>? {
+        if (beforeTimeMs <= 0L) return emptyList()
+        return try {
+            when (source) {
+                Brokers.MEXC -> getMexcFuturesKlines(
+                    symbol,
+                    interval,
+                    beforeSec = (beforeTimeMs / 1000L) - 1L,
+                    singlePage = true
+                )
+                Brokers.BITUNIX -> getBitunixKlines(
+                    symbol,
+                    interval,
+                    beforeMs = beforeTimeMs,
+                    singlePage = true
+                )
+                Brokers.BINGX -> getBingxKlines(symbol, interval, beforeMs = beforeTimeMs)
+                Brokers.TV -> tradingViewClient.getKlines(
+                    tvTicker(symbol),
+                    tvResolution(interval),
+                    tvCountback.takeIf { it > 0 } ?: tvCountbackFor(interval)
+                )
+                else -> getBinanceKlines(symbol, interval, endTimeMs = beforeTimeMs - 1L)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logNonFatal("Older klines request failed for $symbol/$interval", e)
+            null
+        }
+    }
+
     // cola liviana sin cache pa' syncTail, 1 sola llamada de 10, sin paginado
     suspend fun getLatestKlines(
         symbol: String,
@@ -844,13 +886,18 @@ class CryptoRepositoryImpl @Inject constructor(
         }
     }
 
-    private suspend fun getBinanceKlines(symbol: String, interval: String): List<List<Any>> {
+    private suspend fun getBinanceKlines(
+        symbol: String,
+        interval: String,
+        endTimeMs: Long? = null
+    ): List<List<Any>> {
         // las paginas llegan de la mas nueva a la mas vieja: se juntan y se dan vuelta al
         // final, insertar al inicio de la lista copiaba todo en cada pagina
         val pages = ArrayList<List<List<Any>>>()
-        var endTime: Long? = null
+        var endTime: Long? = endTimeMs
         var pagesFetched = 0
-        val pageCount = chartPageCountForInterval(interval)
+        // con endTime es una sola pagina hacia atras (historia bajo demanda)
+        val pageCount = if (endTimeMs != null) 1 else chartPageCountForInterval(interval)
 
         while (pagesFetched < pageCount) {
             val page = binanceApi.getKlines(
@@ -931,14 +978,15 @@ class CryptoRepositoryImpl @Inject constructor(
         symbol: String,
         interval: String,
         startSec: Long? = null,
-        singlePage: Boolean = false
+        singlePage: Boolean = false,
+        beforeSec: Long? = null
     ): List<List<Any>> {
         val (mexcInterval, factor) = mexcKlinePlan(interval)
         // misma idea que Binance: paginas nuevas primero, se dan vuelta al final
         val pages = ArrayList<List<List<Any>>>()
-        var end: Long? = null
+        var end: Long? = beforeSec
         var pagesFetched = 0
-        val pageCount = chartPageCountForInterval(interval)
+        val pageCount = if (beforeSec != null) 1 else chartPageCountForInterval(interval)
 
         while (pagesFetched < pageCount) {
             val data = mexcFuturesApi.getKlines(
@@ -982,10 +1030,11 @@ class CryptoRepositoryImpl @Inject constructor(
         symbol: String,
         interval: String,
         startMs: Long? = null,
-        singlePage: Boolean = false
+        singlePage: Boolean = false,
+        beforeMs: Long? = null
     ): List<List<Any>> {
         val pages = ArrayList<List<List<Any>>>(BITUNIX_KLINE_PAGES)
-        var end: Long? = null
+        var end: Long? = beforeMs?.minus(1L)
         var fetched = 0
         val maxPages = if (singlePage) 1 else BITUNIX_KLINE_PAGES
 
@@ -1013,11 +1062,19 @@ class CryptoRepositoryImpl @Inject constructor(
     private suspend fun getBingxKlines(
         symbol: String,
         interval: String,
-        limit: Int = BINGX_KLINE_LIMIT
+        limit: Int = BINGX_KLINE_LIMIT,
+        beforeMs: Long? = null
     ): List<List<Any>> =
-        bingxApi.getKlines(symbol, interval, limit.coerceIn(2, BINGX_KLINE_LIMIT))
+        bingxApi.getKlines(
+            symbol,
+            interval,
+            limit.coerceIn(2, BINGX_KLINE_LIMIT),
+            endTime = beforeMs?.minus(1L)
+        )
             .data.orEmpty()
             .toAscendingRows()
+            // si el endpoint ignora endTime, el filtro deja solo lo anterior al borde
+            .filter { beforeMs == null || it.toLongAt(0) < beforeMs }
 
     private fun aggregateRows(rows: List<List<Any>>, factor: Int, mexcInterval: String): List<List<Any>> {
         if (factor <= 1 || rows.isEmpty()) return rows
