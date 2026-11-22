@@ -50,7 +50,12 @@ internal fun PriceCombinedChart.drawSmcBackground(
         canvas.drawRect(yTagRect, smcPremPaint)
         yTagRect.set(leftX, min(eq[1], lo[1]), rightX, max(eq[1], lo[1]))
         canvas.drawRect(yTagRect, smcDiscPaint)
-        canvas.drawLine(leftX, eq[1], rightX, eq[1], smcEqLinePaint)
+        // fuera del rango visible no se pega al borde: se omite
+        if (eq[1] >= contentTop && eq[1] <= contentBottom) {
+            canvas.drawLine(leftX, eq[1], rightX, eq[1], smcEqLinePaint)
+            // cruzaba todo el ancho sin nombre y parecia un trazo suelto
+            canvas.drawText("EQ", leftX + 6f, (eq[1] - 5f).coerceAtLeast(contentTop + 14f), smcEqLabelPaint)
+        }
     } finally {
         canvas.restore()
     }
@@ -138,7 +143,9 @@ internal fun PriceCombinedChart.drawSmcForeground(
             if (ev.breakIdx < visibleStart || ev.swingIdx > visibleEnd) return@forEach
             val lvl = floatArrayOf(0f, ev.levelPrice.toFloat())
             trans.pointValuesToPixel(lvl)
-            val py = lvl[1].coerceIn(contentTop, contentBottom)
+            val py = lvl[1]
+            // un nivel fuera de lo que se ve no se pega al borde: no hay vela que lo respalde
+            if (py < contentTop || py > contentBottom) return@forEach
             val xs = floatArrayOf(ev.swingIdx.toFloat(), 0f)
             trans.pointValuesToPixel(xs)
             val xb = floatArrayOf(ev.breakIdx.toFloat(), 0f)
@@ -159,7 +166,8 @@ internal fun PriceCombinedChart.drawSmcForeground(
             if (eq.idx2 < visibleStart || eq.idx1 > visibleEnd) return@forEach
             val pts = floatArrayOf(0f, eq.price.toFloat())
             trans.pointValuesToPixel(pts)
-            val py = pts[1].coerceIn(contentTop, contentBottom)
+            val py = pts[1]
+            if (py < contentTop || py > contentBottom) return@forEach
             val x1 = floatArrayOf(eq.idx1.toFloat(), 0f)
             trans.pointValuesToPixel(x1)
             val x2 = floatArrayOf(eq.idx2.toFloat(), 0f)
@@ -175,15 +183,14 @@ internal fun PriceCombinedChart.drawSmcForeground(
 
     // pools BSL/SSL + barridos, tags al borde derecho con stagger
     if (smcPrefs.smcLiquidity) {
-        // SWEEP solo el mas reciente por lado, el resto linea pelada
-        val latestSweepBuy = smc.liquidity.filter { it.isBuySide && it.swept }.maxByOrNull { it.sweepIdx ?: -1 }
-        val latestSweepSell = smc.liquidity.filter { !it.isBuySide && it.swept }.maxByOrNull { it.sweepIdx ?: -1 }
         var lastTagY = Float.NEGATIVE_INFINITY
         smc.liquidity.sortedByDescending { it.idx }.forEach { liq ->
             if (liq.idx > visibleEnd) return@forEach
             val pts = floatArrayOf(0f, liq.price.toFloat())
             trans.pointValuesToPixel(pts)
-            val py = pts[1].coerceIn(contentTop, contentBottom)
+            val py = pts[1]
+            // pool fuera del rango visible: no se pega al borde
+            if (py < contentTop || py > contentBottom) return@forEach
             val x0 = floatArrayOf(liq.idx.toFloat(), 0f)
             trans.pointValuesToPixel(x0)
             val endIdx = liq.sweepIdx ?: (candles.size - 1)
@@ -195,36 +202,40 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 liq.isBuySide -> smcBslPaint
                 else -> smcSslPaint
             }
+            // El tag se decide ANTES de la linea: toda linea dibujada lleva su
+            // nombre y, si el chip no cabe (pegado al borde o encima del
+            // anterior), no se dibuja ninguno de los dos. Antes el chip se
+            // apilaba contra el fondo y con muchos niveles se solapaban.
+            val label = when {
+                liq.swept -> "SWEEP"
+                liq.isBuySide -> "LIQ↓"
+                else -> "LIQ↑"
+            }
+            val labelPaint = when {
+                liq.swept -> smcSweepLabelPaint
+                liq.isBuySide -> smcBslLabelPaint
+                else -> smcSslLabelPaint
+            }
+            val w = labelPaint.measureText(label) + 14f
+            val h = labelPaint.textSize + 8f
+            val arriba = py - h - 4f
+            val abajo = py + 4f
+            val ly = when {
+                arriba >= contentTop && abs(arriba - lastTagY) >= h + 4f -> arriba
+                abajo + h <= contentBottom && abs(abajo - lastTagY) >= h + 4f -> abajo
+                else -> return@forEach
+            }
+            lastTagY = ly
+            val lineEndX = x1[0].coerceIn(contentLeft, contentRight)
+            val lx = (lineEndX - w - 4f)
+                .coerceIn(contentLeft, (contentRight - w).coerceAtLeast(contentLeft))
             canvas.drawLine(
                 x0[0].coerceIn(contentLeft, contentRight), py,
-                x1[0].coerceIn(contentLeft, contentRight), py, linePaint
+                lineEndX, py, linePaint
             )
-            val showTag = !liq.swept || liq === latestSweepBuy || liq === latestSweepSell
-            if (showTag) {
-                val label = when {
-                    liq.swept -> "SWEEP"
-                    liq.isBuySide -> "LIQ↓"
-                    else -> "LIQ↑"
-                }
-                val labelPaint = when {
-                    liq.swept -> smcSweepLabelPaint
-                    liq.isBuySide -> smcBslLabelPaint
-                    else -> smcSslLabelPaint
-                }
-                // tag al final de su linea, encima, desplazado si choca con otro
-                val w = labelPaint.measureText(label) + 14f
-                val h = labelPaint.textSize + 8f
-                val lineEndX = x1[0].coerceIn(contentLeft, contentRight)
-                val lx = (lineEndX - w - 4f).coerceIn(contentLeft, (contentRight - w).coerceAtLeast(contentLeft))
-                var ly = (py - h - 4f).coerceIn(contentTop, (contentBottom - h).coerceAtLeast(contentTop))
-                if (abs(ly - lastTagY) < h + 4f) {
-                    ly = (lastTagY + h + 4f).coerceAtMost(contentBottom - h)
-                }
-                lastTagY = ly
-                yTagRect.set(lx, ly, lx + w, ly + h)
-                canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
-                canvas.drawText(label, lx + 7f, ly + h - 6f, labelPaint)
-            }
+            yTagRect.set(lx, ly, lx + w, ly + h)
+            canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
+            canvas.drawText(label, lx + 7f, ly + h - 6f, labelPaint)
         }
     }
 

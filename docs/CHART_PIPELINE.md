@@ -306,6 +306,10 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
 - **`updateLastCandleInPlace` / `updateLastMAInPlace`** — index arithmetic on live datasets.
 - **`SmcOverlayRenderer` mitigated zones** — filled/mitigated zones must stay **hidden**
   (explicit user requirement). Only active zones are drawn, with dashed border + tag.
+  No level is clamped to the pane edge either: a BOS/CHoCH, EQH/EQL or liquidity level whose
+  price is outside the visible range is not drawn (a line glued to the border reads as a level
+  that is not there), and every liquidity line that is drawn carries its tag — when the tag
+  does not fit, the line is dropped too.
 - **`IndicatorTail` key/state** — a false cache hit shows a stuck indicator until close.
 - **The measure tool (`rangeSelection`)** — it is stored by candle index, so it survives a
   new candle (the last one) but dies when the window rolls (the first candle changes),
