@@ -422,7 +422,7 @@ class CryptoRepositoryImpl @Inject constructor(
                 Brokers.BITUNIX -> getBitunixKlines(
                     symbol,
                     interval,
-                    startMs = sinceTimeMs.takeIf { it > 0L },
+                    limit = limit,
                     singlePage = true
                 )
                 Brokers.BINGX -> getBingxKlines(symbol, interval, limit = limit)
@@ -1027,17 +1027,18 @@ class CryptoRepositoryImpl @Inject constructor(
         return aggregateRows(allRows, factor, mexcInterval)
     }
 
-    // topea en 200 velas por request y las devuelve de la mas nueva a la mas vieja:
-    // se pagina hacia atras con endTime y se ordena al final (la app espera ascendente)
+    // limit se acota a 200; la cola usa 10 y la carga historica pagina de 200 en 200.
+    // Bitunix devuelve las mas nuevas primero; el endTime exclusivo pagina hacia atras.
     private suspend fun getBitunixKlines(
         symbol: String,
         interval: String,
-        startMs: Long? = null,
+        limit: Int = BITUNIX_KLINE_PAGE_SIZE,
         singlePage: Boolean = false,
         beforeMs: Long? = null
     ): List<List<Any>> {
         val pages = ArrayList<List<List<Any>>>(BITUNIX_KLINE_PAGES)
-        var end: Long? = beforeMs?.minus(1L)
+        val pageLimit = limit.coerceIn(1, BITUNIX_KLINE_PAGE_SIZE)
+        var end: Long? = beforeMs
         var fetched = 0
         val maxPages = if (singlePage) 1 else BITUNIX_KLINE_PAGES
 
@@ -1045,17 +1046,16 @@ class CryptoRepositoryImpl @Inject constructor(
             val data = bitunixApi.getKlines(
                 symbol = symbol,
                 interval = interval,
-                limit = BITUNIX_KLINE_PAGE_SIZE,
-                startTime = startMs,
+                limit = pageLimit,
                 endTime = end
             ).data.orEmpty()
             if (data.isEmpty()) break
 
             pages.add(data.map { it.toBinanceRow() })
-            // endTime es inclusivo: reusarlo repetiria la ultima vela de la pagina
-            end = data.lastOrNull()?.time?.toLongOrNull()?.minus(1) ?: break
+            // endTime excluye el borde: usar la apertura de la vela mas vieja evita duplicarla.
+            end = data.lastOrNull()?.time?.toLongOrNull() ?: break
             fetched++
-            if (data.size < BITUNIX_KLINE_PAGE_SIZE) break
+            if (data.size < pageLimit) break
         }
 
         return pages.pagesToAscendingRows()

@@ -69,10 +69,16 @@ internal suspend fun TradeSession.tickerJob(broker: String) {
 
 // cada cuanto se reevalua un broker que no tiene nada que pedir
 private const val SIN_TRABAJO_MS = 3_000L
+private const val BINGX_OPEN_ORDERS_POLL_MS = 15_000L
+private const val BINGX_OPEN_ORDERS_RETRY_INITIAL_MS = 30_000L
+private const val BINGX_OPEN_ORDERS_RETRY_MAX_MS = 300_000L
 
-// Posiciones y ordenes de los tres brokers, cada uno por su lado.
+// Posiciones y stops mantienen su cadencia. BingX limita su endpoint de ordenes,
+// asi que esas consultas van cada 15 s y los errores solo retrasan ese endpoint.
 internal suspend fun TradeSession.accountJob() {
     val backoff = TradeBackoff(TradeSession.POSICIONES_SEG, TradeSession.MAX_ESPERA_SEG)
+    val nextOrdersPollAtMs = mutableMapOf<String, Long>()
+    val bingxOrdersRetryMs = mutableMapOf<String, Long>()
     while (currentCoroutineContext().isActive) {
         val brokers = TradeBrokers.ALL.filter { gateway.connected(it) }
         if (brokers.isNotEmpty()) {
@@ -81,7 +87,12 @@ internal suspend fun TradeSession.accountJob() {
                 brokers.map { broker ->
                     async {
                         val posiciones = safe { gateway.positions(broker) }
-                        val ordenes = safe { gateway.openOrders(broker) }
+                        val nowMs = System.nanoTime() / 1_000_000L
+                        val ordenes = if (nowMs >= nextOrdersPollAtMs.getOrDefault(broker, 0L)) {
+                            safe { gateway.openOrders(broker) }
+                        } else {
+                            null
+                        }
                         // los TP/SL viven en otro endpoint: sin ellos la fila
                         // no puede mostrar los niveles vigentes
                         val stops = safe { gateway.stops(broker) }
@@ -106,13 +117,32 @@ internal suspend fun TradeSession.accountJob() {
                         emitError("posiciones $broker: ${it.message ?: "error"}")
                         posiciones += lastPositions[broker].orEmpty()
                     }
-                    resOrdenes.onSuccess {
-                        lastOrders[broker] = it
-                        ordenes += it
-                    }.onFailure {
-                        fallo = true
-                        emitError("ordenes $broker: ${it.message ?: "error"}")
+                    if (resOrdenes == null) {
                         ordenes += lastOrders[broker].orEmpty()
+                    } else {
+                        resOrdenes.onSuccess {
+                            lastOrders[broker] = it
+                            ordenes += it
+                            val intervalMs = if (broker == TradeBrokers.BINGX) {
+                                BINGX_OPEN_ORDERS_POLL_MS
+                            } else {
+                                (TradeSession.POSICIONES_SEG * 1000).toLong()
+                            }
+                            nextOrdersPollAtMs[broker] = System.nanoTime() / 1_000_000L + intervalMs
+                            bingxOrdersRetryMs.remove(broker)
+                        }.onFailure {
+                            emitError("ordenes $broker: ${it.message ?: "error"}")
+                            ordenes += lastOrders[broker].orEmpty()
+                            if (broker == TradeBrokers.BINGX) {
+                                val retryMs = bingxOrdersRetryMs[broker]
+                                    ?: BINGX_OPEN_ORDERS_RETRY_INITIAL_MS
+                                nextOrdersPollAtMs[broker] = System.nanoTime() / 1_000_000L + retryMs
+                                bingxOrdersRetryMs[broker] =
+                                    (retryMs * 2).coerceAtMost(BINGX_OPEN_ORDERS_RETRY_MAX_MS)
+                            } else {
+                                fallo = true
+                            }
+                        }
                     }
                 }
             }

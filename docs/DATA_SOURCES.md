@@ -272,12 +272,14 @@ first *inside* each page, so reversing the page order is enough for them. Bituni
 BingX are the opposite: every page arrives **descending**, so reversing the page order
 alone leaves the list non-chronological. Both are therefore sorted by time at the end
 (`ascendingRows()` in `FuturesKlineMapping.kt`, which `toAscendingRows()` for BingX also
-uses) because the app expects ascending order. Bitunix pages backwards with
-`endTime = oldest - 1` (its `endTime` is inclusive; reusing it would repeat a candle).
+uses) because the app expects ascending order. Bitunix's `endTime` is exclusive: history
+pages use the oldest returned candle's open time as the next bound, so the boundary candle
+is not repeated. Its API does not support `startTime`; the live tail asks for only 10 rows
+with `limit`.
 800+ candles would need a fourth call and they are not worth it: `INITIAL_VISIBLE_CANDLES`
 is 100 and the live candle comes from the socket. Scroll back is what brings more:
 `getOlderKlines(symbol, interval, source, beforeTimeMs, tvCountback)` fetches exactly one
-page (Binance `endTime`, MEXC `end`, Bitunix `endTime`, BingX `endTime` + a local
+page (Binance `endTime`, MEXC `end`, Bitunix exclusive `endTime`, BingX `endTime` + a local
 `< beforeTimeMs` filter because the endpoint may ignore it). It never writes
 `klineCache`. TV has no "older page": it asks `TradingViewClient` for
 `countback = min(size × 2, 20 000)` and the merge decides whether that was the end.
@@ -444,6 +446,9 @@ Do not try to build a per-broker C/V subchart: the data does not exist in those 
 
 ## 9. Measured cost (2026-11-22)
 
+This is the measured snapshot from 2026-11-22, before the follow-up fixes below. Their
+additional savings have not been measured yet.
+
 Measured on the phone with a **temporary** OkHttp interceptor (tag `NETSTAT`) that counted
 requests and decoded response bytes per host and logged them every 60 s; the probe was
 removed after the run (grep for `NETSTAT` returns nothing). Each scenario is a 5-minute
@@ -458,22 +463,25 @@ cold-start burst is excluded). Conditions: alerts **enabled** (4 timeframes: 1h 
 | (c) background, alerts on | 72 · 2 198 | 43 · 399 | −82 % |
 | (d) Trading Zone open | 337 · 2 505 | 291 · 509 | −80 % |
 
-What changed: the divergence scanner stops re-downloading the full history every pass (§5)
-and the Trading Zone ticker no longer wakes up every 0,7 s for a broker with no keys and no
-cards. What did **not** change: the trading cadence (0,7 s ticker, 3 s account, 5 s price
-age), the scanner interval (60 s), the rate gates and the per-broker delays.
+At the time of that run, the divergence scanner had stopped re-downloading full history
+every pass (§5) and the Trading Zone ticker no longer woke up every 0,7 s for a broker with
+no keys and no cards. The trading cadence then was 0,7 s for ticker and 3 s for account;
+the scanner interval was 60 s, with its rate gates and per-broker delays unchanged.
 
-Leftovers measured and deliberately not touched (owner decision, see `AGENTS.md`):
+Changes made after that measurement:
 
-- **Bitunix tail.** Its `getLatestKlines` still returns the full 200-candle page even with
-  `startMs` (≈14 KB per request), so (a) stays around 450 KB/min. A `limit`-based tail for
-  that client is the next win.
-- **BingX orders endpoint.** With the Trading Zone open it answers
-  `100410 endpoint trigger frequency limit` because `accountJob` polls orders every 3 s and
-  that endpoint does not take it. It fills `trades.log` with the same error every ~6 s.
-- **Background list polling.** `CryptoListViewModel`'s price and sparkline loops run in
-  `viewModelScope` and are not lifecycle-scoped, so they keep asking for data with the app
-  in the background (that is the ~18 req/min measured with alerts off).
+- **Bitunix tail:** `getLatestKlines` now asks for 10 rows with `limit`; the unsupported
+  `startTime` query was removed. The previous full-page request was about 14 KB.
+- **BingX open orders:** the account poll keeps positions and stops at 3 s; open orders are
+  polled every 15 s after success and back off from 30 s up to 5 min after failures.
+- **Pairs screen polling:** price, sparkline and live-price collection jobs run only while
+  `CryptoListScreen` is `RESUMED`; leaving the screen cancels them, and returning triggers
+  an immediate price refresh. The previous background case measured about 18 requests/min
+  with alerts off.
+
+The Bitunix, BingX and lifecycle changes have not yet been remeasured on the phone.
+
+Remaining checks:
 - A pair is `(symbol, source)`: adding `AVAXUSDT` on Bitunix must not overwrite or hide
   `AVAXUSDT` on Binance. Check `My Pairs` after adding the same base asset on two brokers,
   and check that deleting one leaves the other. The upsert is `OnConflictStrategy.REPLACE`

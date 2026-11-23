@@ -15,13 +15,13 @@ interface BitunixApi {
     @GET("market/tickers")
     suspend fun getTickers(@Query("symbols") symbols: String): BitunixEnvelope<List<BitunixTickerDto>>
 
-    // ojo: topea en 200 velas por request y devuelve de la mas nueva a la mas vieja
+    // `startTime` no esta soportado por el endpoint; `endTime` es exclusivo.
+    // Topea en 200 velas por request y devuelve de la mas nueva a la mas vieja.
     @GET("market/kline")
     suspend fun getKlines(
         @Query("symbol") symbol: String,
         @Query("interval") interval: String,
         @Query("limit") limit: Int,
-        @Query("startTime") startTime: Long? = null,
         @Query("endTime") endTime: Long? = null
     ): BitunixEnvelope<List<BitunixKlineDto>>
 }

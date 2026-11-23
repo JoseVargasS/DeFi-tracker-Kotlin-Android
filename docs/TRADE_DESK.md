@@ -247,15 +247,22 @@ Todo en `filesDir/tradedesk/`:
 | Qué | Cada | Dónde |
 |---|---|---|
 | Precio: un par por vuelta, round-robin por broker | 0,7 s | `tickerJob` |
-| Posiciones + órdenes + stops (por broker) | 3 s | `accountJob` |
+| Posiciones + stops (por broker) | 3 s | `accountJob` |
+| Órdenes abiertas MEXC/Bitunix | 3 s | `accountJob` |
+| Órdenes abiertas BingX | 15 s tras éxito | `accountJob` |
+| Reintento de órdenes BingX fallidas | 30 s, luego duplica hasta 5 min | `accountJob` |
 | Historial (solo con la pestaña visible) | 15 s | `secondaryJob` |
 | Saldos de los tres brokers | 15 s | `secondaryJob` |
 | Funding por par | 60 s | `secondaryJob` |
 | IP pública | 900 s | `secondaryJob` |
 | Vigilancia en segundo plano | 15 s | `TradeWatchService` |
 | Compuerta de escrituras | MEXC 2/s · Bitunix 4/s · BingX 2/s | `TradeRateGate` |
-| Backoff del poller al fallar | 0,7 → 1,4 → 2,8 → 5 s (tope) | `TradeBackoff` |
+| Backoff del poller general al fallar | 0,7 → 1,4 → 2,8 → 5 s (tope) | `TradeBackoff` |
 | Precio máximo para enviar | 5 s (`PRECIO_MAX_EDAD_MS`) | `TradePriceCache` |
+
+Los errores del endpoint de órdenes de BingX no ralentizan la actualización de posiciones ni
+stops. Cada reintento fallido de órdenes amplía solo su propia espera; un éxito restablece
+el intervalo de 15 s.
 
 La sesión es **solo primer plano**: `TradeScreen` la arranca al abrirse y la para al salir
 (`DisposableEffect` + `viewModel.stop()`). El `TradeWatchService` (opcional) es lo único que

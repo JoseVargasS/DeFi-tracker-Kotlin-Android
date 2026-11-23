@@ -46,6 +46,8 @@ class CryptoListViewModel @Inject constructor(
     private var getPairsJob: Job? = null
     private var refreshJob: Job? = null
     private var sparkJob: Job? = null
+    private var livePricesJob: Job? = null
+    private var refreshActive = false
     // un solo refresco REST a la vez: con un flag booleano el segundo se perdia
     private val refreshMutex = Mutex()
     // hora del ultimo tick de socket por par: decide si el REST de respaldo hace falta
@@ -91,11 +93,25 @@ class CryptoListViewModel @Inject constructor(
         _sortMode.value = mode
     }
 
+    fun setRefreshActive(active: Boolean) {
+        if (refreshActive == active) return
+        refreshActive = active
+        if (active) {
+            startPriceUpdates()
+            startSparklineUpdates()
+            startLivePrices()
+        } else {
+            refreshJob?.cancel()
+            sparkJob?.cancel()
+            livePricesJob?.cancel()
+            refreshJob = null
+            sparkJob = null
+            livePricesJob = null
+        }
+    }
+
     init {
         getTrackedPairs()
-        startPriceUpdates()
-        startSparklineUpdates()
-        startLivePrices()
         loadAvailableSymbols()
         viewModelScope.launch {
             try {
@@ -161,15 +177,16 @@ class CryptoListViewModel @Inject constructor(
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             while (true) {
-                delay(PRICE_REFRESH_MS)
                 refreshPrices()
+                delay(PRICE_REFRESH_MS)
             }
         }
     }
 
     // sockets en vivo: pisan precio/% al instante, el REST de abajo queda de respaldo
     private fun startLivePrices() {
-        viewModelScope.launch {
+        livePricesJob?.cancel()
+        livePricesJob = viewModelScope.launch {
             try {
                 var lastPublishAt = 0L
                 repository.observeLivePrices()

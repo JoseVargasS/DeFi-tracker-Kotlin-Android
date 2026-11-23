@@ -584,6 +584,6 @@ class TradeSession @Inject constructor(
 internal data class CuentaBroker(
     val broker: String,
     val posiciones: Result<List<TradePosition>>,
-    val ordenes: Result<List<TradeOpenOrder>>,
+    val ordenes: Result<List<TradeOpenOrder>>?,
     val stops: Result<List<com.defitracker.app.tradedesk.domain.model.TradeStop>>
 )
