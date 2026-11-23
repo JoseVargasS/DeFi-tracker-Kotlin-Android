@@ -11,7 +11,7 @@ import org.junit.Before
 import org.junit.Test
 
 // Cliente de MEXC contra un servidor de mentira: firma, envelope y errores.
-// (V) plan §10.2 y §10.4
+// (V) docs/TRADE_DESK.md §9
 class MexcTradeClientTest {
 
     private lateinit var server: MockWebServer

@@ -14,7 +14,7 @@ import java.io.File
 import javax.inject.Singleton
 
 // Inyeccion de la mesa de trading.
-// (V) plan §2.1: di/TradeModule.kt
+// (V) docs/TRADE_DESK.md §2: di/TradeModule.kt
 @Module
 @InstallIn(SingletonComponent::class)
 object TradeModule {

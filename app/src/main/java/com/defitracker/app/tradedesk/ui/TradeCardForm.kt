@@ -247,7 +247,7 @@ fun TradeCardForm(
     }
 }
 
-// Valida y entrega el formulario. (V) plan §6.1
+// Valida y entrega el formulario. (V) docs/TRADE_DESK.md §4
 private fun enviar(
     card: TradeCardState,
     side: String,
@@ -297,7 +297,7 @@ private fun formActual(
 }
 
 // El aviso de datos invalidos: el titulo y el detalle, como en el escritorio.
-// (V) plan §6.1
+// (V) docs/TRADE_DESK.md §4
 private const val DATOS_INVALIDOS =
     "Datos invalidos\nRevisa el apalancamiento y el tamaño: deben ser numeros positivos, " +
         "y TP/SL vacios o numericos."

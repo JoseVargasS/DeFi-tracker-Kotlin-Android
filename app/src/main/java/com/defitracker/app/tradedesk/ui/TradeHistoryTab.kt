@@ -41,7 +41,7 @@ import com.defitracker.app.ui.theme.CardBg
 import com.defitracker.app.ui.theme.TextGray
 
 // Pestana Historial: una tarjeta por operacion, con su neto.
-// (V) tabla_historial.py + plan §8.5
+// (V) tabla_historial.py
 @Composable
 fun HistoryTab(
     rows: List<OperationRow>,

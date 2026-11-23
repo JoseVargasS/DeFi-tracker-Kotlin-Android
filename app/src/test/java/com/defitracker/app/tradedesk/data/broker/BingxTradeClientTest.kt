@@ -12,7 +12,7 @@ import org.junit.Test
 
 // Cliente de BingX contra un servidor de mentira: firma en la query, envelope
 // `code` y error de IP.
-// (V) plan §10.2 y §10.4
+// (V) docs/TRADE_DESK.md §9
 class BingxTradeClientTest {
 
     private lateinit var server: MockWebServer

@@ -29,7 +29,7 @@ import javax.inject.Inject
 // Regla dura: **solo lectura**. Este servicio nunca abre, cierra ni modifica
 // nada: consulta las posiciones de los brokers con claves y actualiza una
 // notificacion fija con el numero de posiciones y el PnL abierto.
-// (V) plan §1.2: fase opcional 6
+// (V) docs/TRADE_DESK.md §1: fase opcional 6
 @AndroidEntryPoint
 class TradeWatchService : Service() {
 

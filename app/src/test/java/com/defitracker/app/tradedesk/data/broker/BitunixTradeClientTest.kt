@@ -13,7 +13,7 @@ import org.junit.Test
 
 // Cliente de Bitunix contra un servidor de mentira: firma doble SHA-256,
 // envelope `code` y filas normalizadas.
-// (V) plan §10.2 y §10.4
+// (V) docs/TRADE_DESK.md §9
 class BitunixTradeClientTest {
 
     private lateinit var server: MockWebServer

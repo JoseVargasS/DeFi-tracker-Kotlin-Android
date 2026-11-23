@@ -22,7 +22,9 @@ class TradeBatchController(
     private val scope: () -> CoroutineScope?,
     private val refresh: suspend (String) -> Unit,
     private val status: (String) -> Unit,
-    private val error: (String) -> Unit
+    private val error: (String) -> Unit,
+    // Rastro en trades.log de lo que se manda. (V) controller_lote.py: session.log
+    private val log: (String) -> Unit = {}
 ) {
 
     // Una tarjeta del lote: su indice fija el orden del resumen.
@@ -103,18 +105,22 @@ class TradeBatchController(
             if (dry) {
                 val px = item.form.price ?: gateway.price(item.exchange, item.symbol)
                 val qty = gateway.previewSize(item.exchange, item.symbol, item.form.notional, px)
+                log("OK  DRY-RUN ${item.side} ${item.symbol} ${TradeFormat.qty(qty)} (no enviado)")
                 Resultado(item, Estado.SIMULADA, qty = qty, precio = px)
             } else {
                 ritmo.await()
                 val res = gateway.openOrder(intent)
+                log("OK  ${item.side} ${item.symbol} vol=${res.qty} @ ${res.price}")
                 Resultado(item, Estado.ENVIADA, qty = res.qty, precio = res.price)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (e is TradeTransportException && !dry) {
+                log("ERR lote ${item.side} ${item.symbol}: resultado desconocido")
                 Resultado(item, Estado.DESCONOCIDA, e.message.orEmpty())
             } else {
+                log("ERR lote ${item.side} ${item.symbol}: ${e.message ?: "error"}")
                 Resultado(item, Estado.FALLIDA, e.message ?: "error")
             }
         }

@@ -5,7 +5,7 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 // Firmas de los tres brokers, puras: reciben los valores y devuelven el texto
-// que se firma. (V) plan §4.1-4.3, identico a mexc.py/bitunix.py/bingx.py
+// que se firma. (V) identico a mexc.py/bitunix.py/bingx.py
 object TradeMexcSigner {
 
     // HMAC-SHA256(secret, apiKey + ts + payload) en hex

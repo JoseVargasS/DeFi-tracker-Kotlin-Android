@@ -14,7 +14,8 @@ class TradeVerification(
     private val gateway: TradeBrokerGateway,
     private val scope: () -> CoroutineScope?,
     private val status: (String) -> Unit,
-    private val error: (String) -> Unit
+    private val error: (String) -> Unit,
+    private val log: (String) -> Unit = {}
 ) {
 
     // `chequeo` devuelve true si encontro evidencia, false si no, y null si el
@@ -29,6 +30,7 @@ class TradeVerification(
                 try {
                     when (chequeo()) {
                         true -> {
+                            log("OK  verificado $accion")
                             status("El broker confirmó la operación: $accion.")
                             return@launch
                         }
@@ -45,6 +47,7 @@ class TradeVerification(
                     throw e
                 } catch (e: Exception) {
                     // error no recuperable: se explica y se corta
+                    log("ERR verificar $accion: ${e.message ?: "error"}")
                     error("No se pudo verificar $accion: ${e.message ?: "error"}. Revisa Posiciones/Órdenes.")
                     return@launch
                 }
@@ -54,6 +57,7 @@ class TradeVerification(
                 delay(2_000L)
                 try {
                     if (chequeo() == true) {
+                        log("OK  verificado $accion")
                         status("El broker confirmó la operación: $accion.")
                         return@launch
                     }

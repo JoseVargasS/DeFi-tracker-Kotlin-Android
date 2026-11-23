@@ -43,13 +43,14 @@ import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.tradedesk.service.TradeWatchService
 import com.defitracker.app.tradedesk.session.TradeCardState
 import com.defitracker.app.tradedesk.session.TradeEvent
+import kotlinx.coroutines.delay
 
 // La zona de trading: cabecera fija, deck de tarjetas y las cuatro pestanas.
 //
 // La sesion solo corre en primer plano: arranca con ON_RESUME y se detiene con
 // ON_PAUSE. Mientras la pantalla esta visible, la actividad lleva FLAG_SECURE
 // (no se pueden hacer capturas de la mesa).
-// (V) plan §8
+// (V) docs/TRADE_DESK.md §2
 @Composable
 fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = viewModel.state
     val cards by state.cards.collectAsState()
@@ -71,6 +72,10 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
     var keyBroker by remember { mutableStateOf<String?>(null) }
     var removeCard by remember { mutableStateOf<TradeCardState?>(null) }
     var message by remember { mutableStateOf<TradeMessage?>(null) }
+    // Error del poller vigente en la barra (texto y hasta cuando vale).
+    var barra by remember { mutableStateOf<TradeBarError?>(null) }
+    // Error de una orden: dialogo aparte, no se apaga solo.
+    var alert by remember { mutableStateOf<String?>(null) }
     // Posiciones marcadas para cerrar en bloque.
     var selected by remember { mutableStateOf(emptySet<String>()) }
     // La confirmacion que espera el usuario.
@@ -120,15 +125,37 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
     // Avisos y errores de la sesion: de a uno, en cola.
     LaunchedEffect(Unit) {
         for (event in state.events) {
-            message = when (event) {
-                is TradeEvent.Error -> TradeMessage(event.message, true)
-                is TradeEvent.Notice -> TradeMessage(event.message, false)
+            when (event) {
+                // Error del poller: 8 s en la barra. El mismo texto repetido no
+                // reinicia el reloj, y mientras este vigente un estado normal
+                // no lo pisa (ventana.py: _mostrar_estado / _ultimo_error).
+                is TradeEvent.Error -> {
+                    val nuevo = siguienteErrorDeBarra(
+                        barra,
+                        event.message,
+                        System.currentTimeMillis()
+                    )
+                    if (nuevo != null) {
+                        barra = nuevo
+                        message = TradeMessage(event.message, true)
+                    }
+                }
+                is TradeEvent.Notice -> message = TradeMessage(event.message, false)
+                // Error de una orden: dialogo, como el escritorio.
+                is TradeEvent.Alert -> alert = event.message
             }
         }
     }
 
+    // El error del poller se apaga solo: si no, la barra queda clavada.
+    LaunchedEffect(barra) {
+        val actual = barra ?: return@LaunchedEffect
+        delay(maxOf(0L, actual.hasta - System.currentTimeMillis()))
+        if (message?.isError == true) message = null
+    }
+
     // Cuando la sesion publica un estado nuevo, el aviso anterior ya no
-    // estorba: el estado manda (el error se queda hasta que haya otro).
+    // estorba: el estado manda (el error se queda hasta que expire).
     LaunchedEffect(status) {
         if (status != null && message?.isError != true) message = null
     }
@@ -373,7 +400,7 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
     }
 
     // La confirmacion de cada escritura: filas, aviso y boton.
-    // (V) plan §6.1, §6.3, §6.4, §6.5
+    // (V) docs/TRADE_DESK.md §4
     pending?.let { p ->
         when (p) {
             is TradePending.Open -> {
@@ -586,6 +613,19 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
                 editFor = null
             },
             onDismiss = { editFor = null }
+        )
+    }
+
+    // Error de una orden (rechazada, resultado desconocido): modal, como el
+    // escritorio; en la barra desapareceria a los 8 s.
+    alert?.let { texto ->
+        AlertDialog(
+            onDismissRequest = { alert = null },
+            title = { Text("Aviso") },
+            text = { Text(texto) },
+            confirmButton = {
+                TextButton(onClick = { alert = null }) { Text("Aceptar") }
+            }
         )
     }
 }

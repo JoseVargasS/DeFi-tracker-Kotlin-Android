@@ -27,7 +27,7 @@ import org.junit.Test
 
 // El controller decide que se envia: DRY-RUN no manda nada, un fallo de
 // transporte deja el resultado desconocido y nunca se reenvia solo.
-// (V) plan §6.1, §6.12
+// (V) docs/TRADE_DESK.md §9
 class TradeControllerTest {
 
     private class FakeGateway : TradeBrokerGateway {

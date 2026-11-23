@@ -2,6 +2,7 @@ package com.defitracker.app.tradedesk.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -46,6 +51,7 @@ import com.defitracker.app.tradedesk.domain.TradeCalendar
 import com.defitracker.app.tradedesk.domain.TradeDates
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradePnl
+import com.defitracker.app.tradedesk.domain.monthCurve
 import com.defitracker.app.tradedesk.domain.model.OperationRow
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
@@ -55,11 +61,12 @@ import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.LineDiv
 import com.defitracker.app.ui.theme.TextGray
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 
 // Pestana Calendario: el mes en cuadricula, el detalle del dia elegido y las
 // metricas del periodo. No pide nada a la red: usa el historial ya cargado.
-// (V) qt/calendario.py + plan §8.6
+// (V) qt/calendario.py
 @Composable
 fun CalendarTab(
     rows: List<OperationRow>,
@@ -88,6 +95,11 @@ fun CalendarTab(
     val metrics = remember(monthRows) { TradeCalendar.metrics(monthRows) }
     val weeks = remember(days, year, month) { TradeCalendar.weeks(days, year, month) }
     val cells = remember(year, month) { TradeCalendar.daysOfMonth(year, month) }
+    // Puntos (dia del mes, acumulado) de la curva; oculto no se dibuja.
+    val curva = remember(monthRows, year, month) {
+        TradeCalendar.curve(monthRows, year, month).map { (fecha, valor) -> fecha.dayOfMonth to valor }
+    }
+    val diasDelMes = remember(year, month) { YearMonth.of(year, month).lengthOfMonth() }
 
     // Exportar CSV: ACTION_CREATE_DOCUMENT y se escribe en el Uri devuelto.
     val context = LocalContext.current
@@ -254,6 +266,11 @@ fun CalendarTab(
                         color = TextGray,
                         fontSize = 10.sp
                     )
+                    // Curva acumulada del mes (escritorio: CurvaMes).
+                    MonthCurveChart(
+                        points = if (hidden) emptyList() else curva,
+                        daysInMonth = diasDelMes
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                     MetricRow("Mejor día", dayText(metrics.bestDay, hidden), AppGreen)
                     MetricRow("Peor día", dayText(metrics.worstDay, hidden), AppRed)
@@ -337,6 +354,45 @@ fun CalendarTab(
 }
 
 // ------------------------------------------------------------------ piezas
+
+// La curva acumulada del mes: polilinea con el area debajo y el punto del
+// ultimo dia. Oculta no se dibuja, igual que `set_curva([], ...)`.
+// (V) qt/calendario_widgets.py: CurvaMes
+@Composable
+private fun MonthCurveChart(points: List<Pair<Int, Double>>, daysInMonth: Int) {
+    val color = when {
+        points.isEmpty() -> TextGray
+        points.last().second >= 0.0 -> AppGreen
+        else -> AppRed
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .padding(horizontal = 1.dp, vertical = 4.dp)
+    ) {
+        val trazado = monthCurve(points, daysInMonth, size.width, size.height)
+        if (trazado.points.isEmpty()) return@Canvas
+        val base = trazado.zeroY ?: size.height
+        if (trazado.zeroY != null) {
+            drawLine(LineDiv, Offset(0f, base), Offset(size.width, base), strokeWidth = 1f)
+        }
+        val linea = Path().apply {
+            moveTo(trazado.points.first().first, trazado.points.first().second)
+            trazado.points.drop(1).forEach { (x, y) -> lineTo(x, y) }
+        }
+        val area = Path().apply {
+            addPath(linea)
+            lineTo(trazado.points.last().first, base)
+            lineTo(trazado.points.first().first, base)
+            close()
+        }
+        drawPath(area, lerp(CardBg, color, 0.16f))
+        drawPath(linea, color, style = Stroke(width = 2f))
+        val ultimo = trazado.points.last()
+        drawCircle(color, radius = 3f, center = Offset(ultimo.first, ultimo.second))
+    }
+}
 
 @Composable
 private fun DayCell(

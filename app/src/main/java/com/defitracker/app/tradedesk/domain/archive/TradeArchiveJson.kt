@@ -7,7 +7,7 @@ import com.google.gson.JsonObject
 
 // Lectura y escritura de `operaciones.json` con el **mismo esquema** del
 // escritorio: el usuario puede copiar su archivo del PC al telefono.
-// (V) plan §7.2, archivo.py
+// (V) archivo.py
 internal object TradeArchiveJson {
 
     private val gson = Gson()

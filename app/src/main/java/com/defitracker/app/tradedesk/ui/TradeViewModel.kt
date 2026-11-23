@@ -14,7 +14,7 @@ import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 // La pantalla no habla con la red: lee el estado de la sesion y le pide
-// acciones. (V) plan §2.2
+// acciones. (V) docs/TRADE_DESK.md §2
 @HiltViewModel
 class TradeViewModel @Inject constructor(
     private val session: TradeSession,

@@ -2,7 +2,7 @@ package com.defitracker.app.tradedesk.domain.model
 
 // Intenciones de escritura: la mesa las pide y cada broker las traduce a su
 // payload. Los datos crudos del broker no salen de `data/broker`.
-// (V) plan §6.1 y §6.3
+// (V) docs/TRADE_DESK.md §4
 
 // Abrir una posicion (mercado o limite).
 data class TradeOpenIntent(

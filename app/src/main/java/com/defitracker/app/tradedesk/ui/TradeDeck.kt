@@ -59,7 +59,7 @@ import com.defitracker.app.ui.theme.TextGray
 
 // Deck de tarjetas: una por pagina, con el reordenamiento desde el menu.
 // En el escritorio se arrastran; en el telefono se mueven con el menu.
-// (V) plan §8.2
+// (V) docs/TRADE_DESK.md §2
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TradeDeck(

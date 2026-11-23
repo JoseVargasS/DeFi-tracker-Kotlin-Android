@@ -18,7 +18,9 @@ class TradeOrdersController(
     private val scope: () -> CoroutineScope?,
     private val refresh: suspend (String) -> Unit,
     private val status: (String) -> Unit,
-    private val error: (String) -> Unit
+    private val error: (String) -> Unit,
+    // Rastro en trades.log de lo que se manda. (V) controller_ordenes.py: session.log
+    private val log: (String) -> Unit = {}
 ) {
 
     // Cancelar una orden. La UI ya confirmo.
@@ -26,11 +28,13 @@ class TradeOrdersController(
         scope()?.launch {
             try {
                 gateway.cancelOrders(order.exchange, listOf(order.orderId to order.symbol))
+                log("OK  cancelada ${order.symbol} ${order.orderId}")
                 status("Orden cancelada · ${order.symbol}")
                 refresh(order.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR cancelar ${order.exchange}: ${e.message ?: "error"}")
                 if (e is TradeTransportException) {
                     error(DESCONOCIDO_CANCELAR)
                     refresh(order.exchange)
@@ -52,9 +56,11 @@ class TradeOrdersController(
             for (broker in orders.map { it.exchange }.distinct()) {
                 try {
                     gateway.cancelAllOrders(broker)
+                    log("OK  canceladas $broker")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    log("ERR cancelar $broker: ${e.message ?: "error"}")
                     if (e is TradeTransportException) {
                         fallos += "$broker: $DESCONOCIDO_CANCELAR"
                     } else {
@@ -104,6 +110,7 @@ class TradeOrdersController(
                 if (gateway.nativeModify(order.exchange)) {
                     val qty = gateway.previewSize(order.exchange, order.symbol, notional, price)
                     gateway.modifyNative(intent.copy(qty = qty))
+                    log("OK  modificada ${order.symbol} vol=$qty (nativo)")
                     status("Orden modificada · ${order.symbol}")
                 } else {
                     gateway.cancelOrders(
@@ -134,11 +141,13 @@ class TradeOrdersController(
                         )
                     )
                     status("Orden reenviada · ${order.symbol}")
+                    log("OK  modificada ${order.symbol} vol=$notional (cancelar y reenviar)")
                 }
                 refresh(order.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR modificar ${order.symbol}: ${e.message ?: "error"}")
                 if (e is TradeTransportException) {
                     error(DESCONOCIDO_MODIFICAR)
                     refresh(order.exchange)

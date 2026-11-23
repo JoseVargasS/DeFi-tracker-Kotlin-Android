@@ -55,7 +55,7 @@ import kotlin.math.ceil
 
 // Las cuatro pestanas de la mesa: como en el escritorio, cada una es una
 // lista (no una tabla), con la misma informacion y el mismo orden.
-// (V) plan §8.3–§8.6
+// (V) docs/TRADE_DESK.md §2
 private val PESTANAS = listOf("Posiciones", "Órdenes", "Historial", "Calendario")
 
 @Composable
@@ -203,7 +203,7 @@ fun PositionsTab(
 }
 
 // La barra de abajo: cerrar las marcadas, ponerlas a BE y cerrar todo.
-// (V) plan §8.3
+// (V) docs/TRADE_DESK.md §4
 @Composable
 private fun PositionsBar(
     marcadas: Int,

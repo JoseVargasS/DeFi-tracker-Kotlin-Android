@@ -27,11 +27,13 @@ class TradeTpslController(
     // precio que la app ya tiene (el de la tarjeta): ahorra el ticker extra
     private val refPrice: (String, String) -> Double?,
     private val status: (String) -> Unit,
-    private val error: (String) -> Unit
+    private val error: (String) -> Unit,
+    // Rastro en trades.log de lo que se manda. (V) controller_tpsl.py: session.log
+    private val log: (String) -> Unit = {}
 ) {
 
     // Resultado desconocido: se consulta al broker sin reenviar nada.
-    private val verificar = TradeVerification(gateway, scope, status, error)
+    private val verificar = TradeVerification(gateway, scope, status, error, log)
 
     // Poner (o borrar) el TP/SL de una posicion.
     // `esBe` = el SL salio del boton Break-even: ahi el precio no puede haberlo
@@ -40,12 +42,14 @@ class TradeTpslController(
         scope()?.launch {
             try {
                 val avisos = aplicar(position, tp, sl, esBe)
+                log("OK  tpsl ${position.symbol} tp=$tp sl=$sl (${position.exchange})")
                 status("TP/SL actualizado · ${position.symbol}")
                 avisos.forEach { status(it) }
                 refresh(position.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR tpsl ${position.symbol}: ${e.message ?: "error"}")
                 if (e is TradeTransportException) {
                     error(DESCONOCIDO_TPSL)
                     refresh(position.exchange)
@@ -119,6 +123,10 @@ class TradeTpslController(
                 "BE aplicado en $aplicados" +
                     if (fallos.isEmpty()) "" else " · ${fallos.size} con problemas"
             )
+            log(
+                "${if (fallos.isEmpty()) "OK  " else "ERR "}be $aplicados/${positions.size} " +
+                    "(${fallos.size} fallos)"
+            )
             if (fallos.isNotEmpty()) error(fallos.joinToString(" | "))
             positions.map { it.exchange }.distinct().forEach { refresh(it) }
         }
@@ -143,10 +151,12 @@ class TradeTpslController(
                     )
                 )
                 status("Margen ${if (add) "añadido" else "quitado"} · ${position.symbol}")
+                log("OK  margen ${if (add) "+" else "-"}$amount ${position.symbol}")
                 refresh(position.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR margen ${position.symbol}: ${e.message ?: "error"}")
                 if (e is TradeTransportException) {
                     error(DESCONOCIDO_MARGEN)
                     refresh(position.exchange)

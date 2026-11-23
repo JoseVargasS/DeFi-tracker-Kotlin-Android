@@ -31,7 +31,7 @@ import com.defitracker.app.ui.theme.TextGray
 // Jalar hacia abajo para recargar.
 // La BOM de Compose de la app (2023.10) todavia no trae PullToRefreshBox, asi
 // que se arma con nestedScroll: lo que la lista no consume estando arriba es el
-// gesto de jalar. (V) plan §8.9
+// gesto de jalar. (V) docs/TRADE_DESK.md §7
 @Composable
 fun TradePullRefresh(
     refreshing: Boolean,

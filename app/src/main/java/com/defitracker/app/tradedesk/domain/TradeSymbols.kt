@@ -1,7 +1,7 @@
 package com.defitracker.app.tradedesk.domain
 
 // Simbolos de la mesa: canonico sin separadores y la forma que habla cada broker.
-// (V) plan §4.0: BTC_USDT (MEXC), BTCUSDT (Bitunix), BTC-USDT (BingX)
+// (V) docs/TRADE_DESK.md §6: BTC_USDT (MEXC), BTCUSDT (Bitunix), BTC-USDT (BingX)
 object TradeSymbols {
 
     // BTC_USDT / BTCUSDT / BTC-USDT -> BTCUSDT

@@ -5,7 +5,7 @@ import com.defitracker.app.tradedesk.domain.model.TradePosition
 
 // La confirmacion que esta esperando el usuario: la UI solo pregunta y el
 // controller decide que se envia.
-// (V) plan §6.1, §6.3, §6.4, §6.5
+// (V) docs/TRADE_DESK.md §4
 sealed interface TradePending {
 
     // Abrir desde la tarjeta.

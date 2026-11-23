@@ -6,7 +6,7 @@ import org.junit.Test
 
 // Firmas de los tres brokers: vectores calculados con el codigo del escritorio
 // (mexc.py / bitunix.py / bingx.py) para que el port firme igual.
-// (V) plan §10.2
+// (V) docs/TRADE_DESK.md §9
 class TradeSignersTest {
 
     @Test

@@ -2,7 +2,7 @@ package com.defitracker.app.tradedesk.domain.model
 
 // Filas de solo lectura, ya normalizadas: los tres brokers exponen nombres
 // distintos y la mesa pinta siempre la misma forma.
-// (V) plan §4: los clientes devuelven estos modelos, la vista no ve el JSON
+// (V) docs/TRADE_DESK.md §2: los clientes devuelven estos modelos, la vista no ve el JSON
 
 // Precio y variacion 24 h de un par
 data class TradeTicker(

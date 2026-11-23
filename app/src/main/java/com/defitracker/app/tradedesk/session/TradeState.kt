@@ -25,7 +25,12 @@ data class TradeCardState(
 // Eventos de un solo uso: errores y avisos que la UI muestra una vez.
 // (V) session.py: la cola `q` de la UI
 sealed class TradeEvent {
+    // Error del poller (ticker, posiciones, catalogo): transitorio, va a la
+    // barra de estado y se apaga solo. (V) ventana.py: _mostrar_estado(..., 8000)
     data class Error(val message: String) : TradeEvent()
+    // Error de una orden: va en dialogo, no se pierde en la barra.
+    // (V) controller.py: _aviso_orden -> notice -> _notificar
+    data class Alert(val message: String) : TradeEvent()
     data class Notice(val title: String, val message: String, val detail: String? = null) : TradeEvent()
 }
 

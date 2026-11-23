@@ -27,7 +27,7 @@ class TradeRateGate(
     }
 
     companion object {
-        // Ordenes por segundo que soporta cada broker (ver docs/API_BROKERS.md):
+        // Ordenes por segundo que soporta cada broker (ver docs/TRADE_DESK.md §6):
         // MEXC order/create 4 cada 2 s, Bitunix flash_close 5/s, sin datos de BingX.
         val RITMO_ORDEN: Map<String, Int> = mapOf(
             TradeBrokers.MEXC to 2,

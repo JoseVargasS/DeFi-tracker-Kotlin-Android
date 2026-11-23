@@ -36,11 +36,13 @@ class TradeController(
     // Cuanto se espera a que el broker deje de listar lo cerrado. En las
     // pruebas va en 0: la espera es del broker, no de la logica.
     private val cierreEsperaMs: Long = CIERRE_ESPERA_MS,
-    private val cierreSondeoMs: Long = CIERRE_SONDEO_MS
+    private val cierreSondeoMs: Long = CIERRE_SONDEO_MS,
+    // Rastro en trades.log de lo que se manda. (V) controller.py: session.log
+    private val log: (String) -> Unit = {}
 ) {
 
     // Resultado desconocido: se consulta al broker sin reenviar nada.
-    private val verificar = TradeVerification(gateway, scope, status, error)
+    private val verificar = TradeVerification(gateway, scope, status, error, log)
 
     // Abrir a mercado o limite. Con DRY-RUN solo se calcula y se avisa.
     fun open(
@@ -70,21 +72,23 @@ class TradeController(
                 if (dry) {
                     val px = precio(intent)
                     val preview = gateway.previewSize(exchange, symbol, form.notional, px)
-                    status(
-                        "DRY-RUN $side ${TradeFormat.qty(preview)} ${unidad(exchange, symbol)} " +
-                            "@ ${TradeFormat.price(px)} (no enviado)"
-                    )
+                    val mensaje = "DRY-RUN $side ${TradeFormat.qty(preview)} ${unidad(exchange, symbol)} " +
+                        "@ ${TradeFormat.price(px)} (no enviado)"
+                    // el escritorio tambien deja rastro de la simulacion
+                    log("OK  $mensaje")
+                    status(mensaje)
                     return@launch
                 }
                 val resultado = gateway.openOrder(intent)
-                status(
-                    "$side enviado: ${TradeFormat.qty(resultado.qty)} ${unidad(exchange, symbol)} " +
-                        "@ ${TradeFormat.price(resultado.price)} · id ${resultado.orderId}"
-                )
+                val mensaje = "$side enviado: ${TradeFormat.qty(resultado.qty)} ${unidad(exchange, symbol)} " +
+                    "@ ${TradeFormat.price(resultado.price)} · id ${resultado.orderId}"
+                log("OK  $mensaje")
+                status(mensaje)
                 refresh(exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR $side $symbol: ${e.message ?: "error"}")
                 if (esIncierto(e)) {
                     error(DESCONOCIDO_ABRIR)
                     refresh(exchange)
@@ -124,14 +128,19 @@ class TradeController(
                 price = price,
                 refPrice = position.markPrice
             )
+            // rastro de lo que se manda: asi un parcial que "no hace nada" se
+            // puede seguir despues (V) controller.py: cerrar
+            log("cierre ${position.symbol} ${pct.toInt()}% vol=$vol (${position.exchange})")
             val antes = snapshots(position.exchange)
             try {
                 gateway.closeOrder(intent)
+                log("OK  cerrada ${position.symbol} vol=$vol" + if (price != null) " limite $price" else "")
                 status("Cerradas 1")
                 refresh(position.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR cerrar ${position.symbol}: ${e.message ?: "error"}")
                 if (esIncierto(e)) {
                     error(DESCONOCIDO_CERRAR)
                     refresh(position.exchange)
@@ -175,9 +184,11 @@ class TradeController(
                     ritmos[posicion.exchange]?.await()
                     gateway.closeOrder(intent)
                     cerradas++
+                    log("OK  cerrada ${posicion.symbol} vol=${posicion.qty}")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    log("ERR cerrar ${posicion.symbol}: ${e.message ?: "error"}")
                     if (esIncierto(e)) {
                         fallos += "${posicion.symbol}: $DESCONOCIDO_CERRAR"
                         refresh(posicion.exchange)
@@ -203,11 +214,13 @@ class TradeController(
             val antesReverse = snapshots(position.exchange)
             try {
                 gateway.reverse(position)
+                log("OK  reverse ${position.symbol} vol=${position.qty}")
                 status("Revertida ${position.symbol}")
                 refresh(position.exchange)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("ERR reverse ${position.symbol}: ${e.message ?: "error"}")
                 if (esIncierto(e)) {
                     error(DESCONOCIDO_REVERSE)
                     refresh(position.exchange)
@@ -243,17 +256,25 @@ class TradeController(
                         // algun cierre fallo: como el escritorio, no se da por
                         // cerrado el broker y no se comprueba el resto
                         fallos += fallosBroker
+                        log("ERR close_all $broker: ${fallosBroker.joinToString(" | ")}")
                     } else {
                         when (val sobran = quedanAbiertas(broker, antes)) {
-                            null -> fallos += "$broker: no se pudo comprobar el cierre"
+                            null -> {
+                                fallos += "$broker: no se pudo comprobar el cierre"
+                                log("ERR close_all $broker: no se pudo comprobar")
+                            }
                             else -> if (sobran.isNotEmpty()) {
                                 fallos += "$broker: sigue abierto ${sobran.sorted().joinToString(", ")}"
+                                log("ERR close_all $broker: quedan ${sobran.sorted().joinToString(", ")}")
+                            } else {
+                                log("OK  close_all $broker")
                             }
                         }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    log("ERR close_all $broker: ${e.message ?: "error"}")
                     if (esIncierto(e)) {
                         fallos += "$broker: $DESCONOCIDO_CERRAR"
                         // resultado desconocido: se consulta sin reenviar

@@ -34,7 +34,7 @@ data class TradeArchiveNotice(
 //   estricto de otra.
 // - R4: las filas sin ordenes (archivos viejos) no participan en R1-R3; se aplica
 //   la heuristica `cierre|`/`fifo|`.
-// (V) archivo.py, plan §7.2
+// (V) archivo.py
 class TradeArchive(
     private val file: File,
     private val now: () -> LocalDateTime = { LocalDateTime.now() }

@@ -16,7 +16,7 @@ import org.junit.Before
 import org.junit.Test
 
 // Los payloads de escritura de los tres brokers: lo que sale por el cable.
-// (V) plan §4.2, §4.3, §4.4 y §10.3
+// (V) docs/TRADE_DESK.md §9
 class TradeWritePayloadTest {
 
     private lateinit var server: MockWebServer

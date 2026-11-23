@@ -6,6 +6,7 @@ import com.defitracker.app.tradedesk.controller.TradeOrdersController
 import com.defitracker.app.tradedesk.controller.TradeTpslController
 import com.defitracker.app.tradedesk.data.broker.TradeIpClient
 import com.defitracker.app.tradedesk.data.store.TradeConfigStore
+import com.defitracker.app.tradedesk.data.store.TradeLog
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.defitracker.app.tradedesk.domain.archive.TradeArchive
@@ -25,11 +26,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,15 +44,18 @@ import javax.inject.Singleton
 // (V) session.py + session_cuenta.py
 @Singleton
 class TradeSession @Inject constructor(
-    private val gateway: TradeBrokerGateway,
+    internal val gateway: TradeBrokerGateway,
     private val configStore: TradeConfigStore,
     private val archive: TradeArchive,
-    private val ipClient: TradeIpClient
+    private val ipClient: TradeIpClient,
+    internal val tradeLog: TradeLog
 ) {
 
     val state = TradeState()
 
-    private val historyStore = TradeHistoryStore(gateway, archive)
+    internal val historyStore = TradeHistoryStore(gateway, archive)
+
+    // `log`, `emitAlert` y `emitError` viven en TradeEvents.kt.
 
     // Escrituras (abrir/cerrar): viven en el controller, no aqui.
     private val controller = TradeController(
@@ -63,7 +64,8 @@ class TradeSession @Inject constructor(
         refresh = { broker -> refreshAccount(broker) },
         snapshots = { broker -> positionsSnapshot(broker) },
         status = { texto -> state.status.value = texto },
-        error = { texto -> emitError(texto) }
+        error = { texto -> emitAlert(texto) },
+        log = { texto -> log(texto) }
     )
 
     // TP/SL, break-even y margen: gestion de riesgo, pasa con DRY-RUN.
@@ -73,7 +75,8 @@ class TradeSession @Inject constructor(
         refresh = { broker -> refreshAccount(broker) },
         refPrice = { broker, symbol -> precioRef(broker, symbol) },
         status = { texto -> state.status.value = texto },
-        error = { texto -> emitError(texto) }
+        error = { texto -> emitAlert(texto) },
+        log = { texto -> log(texto) }
     )
 
     // Cancelar y modificar ordenes vivas.
@@ -82,7 +85,8 @@ class TradeSession @Inject constructor(
         scope = { scope },
         refresh = { broker -> refreshAccount(broker) },
         status = { texto -> state.status.value = texto },
-        error = { texto -> emitError(texto) }
+        error = { texto -> emitAlert(texto) },
+        log = { texto -> log(texto) }
     )
 
     // ENVIAR TODAS: brokers en paralelo, tarjetas en serie por broker.
@@ -91,22 +95,23 @@ class TradeSession @Inject constructor(
         scope = { scope },
         refresh = { broker -> refreshAccount(broker) },
         status = { texto -> state.status.value = texto },
-        error = { texto -> emitError(texto) }
+        error = { texto -> emitAlert(texto) },
+        log = { texto -> log(texto) }
     )
 
-    private val lock = Any()
+    internal val lock = Any()
     private val cards = MutableStateFlow<List<TradeCard>>(emptyList())
-    private val cardPrices = mutableMapOf<String, TradePrice>()
+    internal val cardPrices = mutableMapOf<String, TradePrice>()
     private val contracts = mutableMapOf<String, MarketContract>()
     private val available = mutableMapOf<String, Set<String>>()
-    private val lastPositions = mutableMapOf<String, List<TradePosition>>()
-    private val lastOrders = mutableMapOf<String, List<TradeOpenOrder>>()
+    internal val lastPositions = mutableMapOf<String, List<TradePosition>>()
+    internal val lastOrders = mutableMapOf<String, List<TradeOpenOrder>>()
 
-    private val prices = TradePriceCache()
+    internal val prices = TradePriceCache()
     private var scope: CoroutineScope? = null
 
     @Volatile
-    private var historyVisible = false
+    internal var historyVisible = false
 
     // ------------------------------------------------------------------ ciclo
     fun start() {
@@ -114,6 +119,7 @@ class TradeSession @Inject constructor(
             if (scope != null) return
             gateway.reloadKeys()
             cards.value = configStore.read().cards
+            configStore.status?.let { state.status.value = it }
             val nuevo = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             scope = nuevo
             nuevo.launch { catalogJob() }
@@ -257,13 +263,14 @@ class TradeSession @Inject constructor(
     // ------------------------------------------------- M5: import del PC
     // El archivo del PC se pega tal cual: config.json (tarjetas) u
     // operaciones.json (historial). Se valida antes de tocar nada.
-    // (V) plan §7.1 y §7.2
+    // (V) docs/TRADE_DESK.md §7
     fun importar(texto: String): String {
         val config = configStore.importText(texto)
         if (config != null) {
             cards.value = config.cards
             publishCards()
-            return "Tarjetas importadas: ${config.cards.size}"
+            // si el archivo no se pudo guardar, se avisa en vez de decir que si
+            return configStore.status ?: "Tarjetas importadas: ${config.cards.size}"
         }
         val filas = com.defitracker.app.tradedesk.domain.archive.TradeArchiveJson.read(texto)
         if (filas != null) {
@@ -331,149 +338,11 @@ class TradeSession @Inject constructor(
         }
     }
 
-    // ------------------------------------------------------------------ jobs
-    // Precios de un broker: round-robin sobre sus tarjetas, 0,7 s entre requests.
-    private suspend fun tickerJob(broker: String) {
-        val backoff = TradeBackoff()
-        var indice = 0
-        while (currentCoroutineContext().isActive) {
-            val lista = cardsOf(broker)
-            if (lista.isNotEmpty() && gateway.connected(broker)) {
-                val card = lista[indice % lista.size]
-                indice++
-                try {
-                    val ticker = gateway.ticker(broker, card.symbol)
-                    if (ticker.price > 0.0) {
-                        prices.put(broker, card.symbol, ticker.price, ticker.changePct)
-                        synchronized(lock) {
-                            cardPrices[card.id] = TradePrice(
-                                ticker.price,
-                                ticker.changePct,
-                                System.nanoTime() / 1_000_000L
-                            )
-                        }
-                        state.tickers.update {
-                            it + ("$broker|${TradeSymbols.canonical(card.symbol)}" to ticker)
-                        }
-                        publishCards()
-                    }
-                    backoff.succeeded()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    backoff.failed()
-                    emitError("precio ${card.symbol}: ${e.message ?: "error"}")
-                }
-            }
-            delay((backoff.waitSeconds * 1000).toLong())
-        }
-    }
-
-    // Posiciones y ordenes de los tres brokers, cada uno por su lado.
-    private suspend fun accountJob() {
-        val backoff = TradeBackoff(POSICIONES_SEG, MAX_ESPERA_SEG)
-        while (currentCoroutineContext().isActive) {
-            val brokers = TradeBrokers.ALL.filter { gateway.connected(it) }
-            if (brokers.isNotEmpty()) {
-                var fallo = false
-                val resultados = coroutineScope {
-                    brokers.map { broker ->
-                        async {
-                            val posiciones = safe { gateway.positions(broker) }
-                            val ordenes = safe { gateway.openOrders(broker) }
-                            // los TP/SL viven en otro endpoint: sin ellos la fila
-                            // no puede mostrar los niveles vigentes
-                            val stops = safe { gateway.stops(broker) }
-                            CuentaBroker(broker, posiciones, ordenes, stops)
-                        }
-                    }.awaitAll()
-                }
-                val posiciones = mutableListOf<TradePosition>()
-                val ordenes = mutableListOf<TradeOpenOrder>()
-                synchronized(lock) {
-                    for (res in resultados) {
-                        val broker = res.broker
-                        val resPosiciones = res.posiciones
-                        val resOrdenes = res.ordenes
-                        resPosiciones.onSuccess {
-                            val conNiveles = conStops(broker, it, res.stops.getOrDefault(emptyList()))
-                            val conPaso = conNiveles.map { posicion -> conPaso(broker, posicion) }
-                            lastPositions[broker] = conPaso
-                            posiciones += conPaso
-                        }.onFailure {
-                            fallo = true
-                            emitError("posiciones $broker: ${it.message ?: "error"}")
-                            posiciones += lastPositions[broker].orEmpty()
-                        }
-                        resOrdenes.onSuccess {
-                            lastOrders[broker] = it
-                            ordenes += it
-                        }.onFailure {
-                            fallo = true
-                            emitError("ordenes $broker: ${it.message ?: "error"}")
-                            ordenes += lastOrders[broker].orEmpty()
-                        }
-                    }
-                }
-                state.positions.value = posiciones
-                state.orders.value = ordenes
-                if (fallo) backoff.failed() else backoff.succeeded()
-            }
-            delay((backoff.waitSeconds * 1000).toLong())
-        }
-    }
-
-    // Historial, saldos, funding e IP, cada uno con su cadencia.
-    private suspend fun secondaryJob() {
-        var nextHistory = 0L
-        var nextBalances = nowMs() + (SALDOS_SEG * 1000).toLong()
-        var nextFunding = nowMs() + (FONDOS_SEG * 1000).toLong()
-        var nextIp = nowMs() + (IP_SEG * 1000).toLong()
-        while (currentCoroutineContext().isActive) {
-            val ahora = nowMs()
-            if (historyVisible && ahora >= nextHistory) {
-                nextHistory = ahora + (HISTORIAL_SEG * 1000).toLong()
-                refreshHistory()
-            }
-            if (ahora >= nextBalances) {
-                nextBalances = ahora + (SALDOS_SEG * 1000).toLong()
-                refreshBalances()
-            }
-            if (ahora >= nextFunding) {
-                nextFunding = ahora + (FONDOS_SEG * 1000).toLong()
-                refreshFunding()
-            }
-            if (ahora >= nextIp) {
-                // la IP cambia (o el ISP la rota): se revalida cada 15 min
-                nextIp = ahora + (IP_SEG * 1000).toLong()
-                refreshIp()
-            }
-            delay(500)
-        }
-    }
-
-    // Catalogo de futuros: que pares admite cada broker.
-    private suspend fun catalogJob() {
-        // MEXC y BingX lo dan sin claves; Bitunix los pide firmados
-        safe { gateway.contracts(TradeBrokers.MEXC) }
-            .onSuccess { setCatalog(TradeBrokers.MEXC, it) }
-            .onFailure { emitError("catalogo: ${it.message ?: "error"}") }
-        if (gateway.connected(TradeBrokers.BITUNIX)) {
-            safe { gateway.contracts(TradeBrokers.BITUNIX) }
-                .onSuccess { setCatalog(TradeBrokers.BITUNIX, it) }
-                .onFailure { emitError("catalogo bitunix: ${it.message ?: "error"}") }
-        }
-        safe { gateway.contracts(TradeBrokers.BINGX) }
-            .onSuccess { setCatalog(TradeBrokers.BINGX, it) }
-            .onFailure { emitError("catalogo bingx: ${it.message ?: "error"}") }
-    }
-
-    private suspend fun ipJob() {
-        refreshIp()
-    }
+    // Los jobs (precios, cuenta, secundario y catalogo) viven en
+    // TradeSessionJobs.kt.
 
     // ---------------------------------------------------------------- refrescos
-    private suspend fun refreshHistory(more: Boolean = false) {
+    internal suspend fun refreshHistory(more: Boolean = false) {
         state.historyLoading.value = true
         try {
             val result = historyStore.load(more)
@@ -487,7 +356,7 @@ class TradeSession @Inject constructor(
     }
 
     // Saldo total de cada broker (libre + margen en uso).
-    private suspend fun refreshBalances() {
+    internal suspend fun refreshBalances() {
         val brokers = TradeBrokers.ALL.filter { gateway.connected(it) }
         if (brokers.isEmpty()) return
         val resultados = coroutineScope {
@@ -504,7 +373,7 @@ class TradeSession @Inject constructor(
     }
 
     // Tasa y proximo cobro del funding de los pares en pantalla.
-    private suspend fun refreshFunding() {
+    internal suspend fun refreshFunding() {
         val pares = linkedSetOf<Pair<String, String>>()
         cards.value.forEach { if (it.exchange.isNotEmpty()) pares += it.exchange to it.symbol }
         state.positions.value.forEach { pares += it.exchange to it.symbol }
@@ -523,7 +392,7 @@ class TradeSession @Inject constructor(
         state.fundings.value = fondos
     }
 
-    private suspend fun refreshIp() {
+    internal suspend fun refreshIp() {
         val ip = ipClient.fetch()
         state.ip.value = ip
         if (ip.v4.isEmpty()) emitError("No se pudo consultar la IP IPv4.")
@@ -551,7 +420,7 @@ class TradeSession @Inject constructor(
     // los trae, Bitunix los parte en dos registros y BingX los lee de las
     // condicionales. Se empareja por positionId cuando lo hay y por par si no.
     // (V) decorate_positions de cada broker
-    private fun conStops(
+    internal fun conStops(
         exchange: String,
         posiciones: List<TradePosition>,
         stops: List<TradeStop>
@@ -570,7 +439,7 @@ class TradeSession @Inject constructor(
     // El paso del cierre parcial sale del catalogo del broker: MEXC cierra en
     // contratos enteros, los otros dos en el qtyStep del par. El contractSize
     // va con el para que el nocional de la fila salga en USDT.
-    private fun conPaso(exchange: String, posicion: TradePosition): TradePosition {
+    internal fun conPaso(exchange: String, posicion: TradePosition): TradePosition {
         val contrato = synchronized(lock) {
             contracts["$exchange|${TradeSymbols.canonical(posicion.symbol)}"]
         }
@@ -587,7 +456,7 @@ class TradeSession @Inject constructor(
     }
 
     // ------------------------------------------------------------- publicacion
-    private fun setCatalog(broker: String, catalogo: Map<String, MarketContract>) {
+    internal fun setCatalog(broker: String, catalogo: Map<String, MarketContract>) {
         synchronized(lock) {
             available[broker] = catalogo.keys.map { TradeSymbols.canonical(it) }.toSet()
             for ((symbol, contract) in catalogo) {
@@ -625,7 +494,7 @@ class TradeSession @Inject constructor(
     // El broker tiene claves guardadas.
     fun connected(exchange: String): Boolean = gateway.connected(exchange)
 
-    private fun publishCards() {
+    internal fun publishCards() {
         val lista = synchronized(lock) {
             cards.value.map { card ->
                 val precio = cardPrices[card.id]
@@ -653,10 +522,11 @@ class TradeSession @Inject constructor(
     private fun updateCards(lista: List<TradeCard>) {
         cards.value = lista
         configStore.write(TradeConfig(lista))
+        configStore.status?.let { state.status.value = it }
         publishCards()
     }
 
-    private fun cardsOf(exchange: String): List<TradeCard> =
+    internal fun cardsOf(exchange: String): List<TradeCard> =
         cards.value.filter { it.exchange == exchange }
 
     // se permite el mismo par en los dos brokers: cada tarjeta lleva su id
@@ -668,12 +538,8 @@ class TradeSession @Inject constructor(
         return "$symbol#$numero"
     }
 
-    private fun emitError(message: String) {
-        state.events.trySend(TradeEvent.Error(message))
-    }
-
     // Un error de red no es cancelacion: se sigue, pero el aviso sale.
-    private suspend fun <T> safe(block: suspend () -> T): Result<T> =
+    internal suspend fun <T> safe(block: suspend () -> T): Result<T> =
         try {
             Result.success(block())
         } catch (e: CancellationException) {
@@ -682,7 +548,7 @@ class TradeSession @Inject constructor(
             Result.failure(e)
         }
 
-    private fun nowMs(): Long = System.nanoTime() / 1_000_000L
+    internal fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
     companion object {
         // 0,7 s entre requests de ticker de un broker
@@ -708,7 +574,7 @@ class TradeSession @Inject constructor(
 
 // Lo que devuelve una vuelta de la cuenta por broker: posiciones, ordenes y los
 // TP/SL vigentes (que viven en otro endpoint).
-private data class CuentaBroker(
+internal data class CuentaBroker(
     val broker: String,
     val posiciones: Result<List<TradePosition>>,
     val ordenes: Result<List<TradeOpenOrder>>,
