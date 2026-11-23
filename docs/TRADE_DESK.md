@@ -79,6 +79,7 @@ con claves del usuario.
 | `TradeSession.kt` | Ciclo de vida, tarjetas, catálogo, `start()`/`stop()`, refrescos |
 | `TradeSessionJobs.kt` | Los jobs: ticker, cuenta, secundario (historial/saldos/funding/IP), catálogo |
 | `TradeEvents.kt` | `log` (trades.log), `emitError` (poller) y `emitAlert` (escritura) |
+| `TradeBusy.kt` | Candado de escrituras: una por fila a la vez y las claves que usa la UI |
 | `TradeState.kt` | Flujos que observa la UI + canal de eventos + `TEvents` |
 | `TradePolling.kt` | `TradeBackoff` (0,7 → 5 s) y `TradePriceCache` (5 s de edad) |
 | `TradeHistoryStore.kt` | Historial paginado, caché `(broker, orderId)` y fusión con el archivo |
@@ -131,6 +132,14 @@ con claves del usuario.
    muestra tal cual: si la key no tiene la IP actual en el whitelist, el usuario lo lee.
 7. **`config.json` nunca se pierde por un fallo a medias.** Escritura en `.tmp` + `Files.move`
    con `ATOMIC_MOVE`; si falla, queda el archivo anterior y se avisa en la barra.
+8. **Una escritura por fila a la vez.** `TradeBusy` (`session/TradeBusy.kt`) marca la fila
+   (`TradeBusyKeys.fila`) mientras la solicitud viaja: un segundo toque se descarta **antes**
+   de tocar la red y la pantalla apaga todos los botones de escritura
+   (`TradeViewModel.busyClaves`). Nació de un caso real: tocar BE varias veces porque no se
+   veía reacción terminó en `100410 endpoint trigger frequency limit` de BingX. La barra
+   avisa al instante (`Poniendo a BE · BTC_USDT…`) y el candado se suelta al terminar o al
+   fallar. Cualquier ruta de escritura nueva debe pasar por `busy.ejecutar(...)`; lo cubre
+   `TradeBusyTest`.
 
 ---
 

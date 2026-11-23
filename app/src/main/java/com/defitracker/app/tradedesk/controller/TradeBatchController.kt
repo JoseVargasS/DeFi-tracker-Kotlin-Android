@@ -7,6 +7,8 @@ import com.defitracker.app.tradedesk.domain.TradeRateGate
 import com.defitracker.app.tradedesk.domain.model.CardForm
 import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
+import com.defitracker.app.tradedesk.session.TradeBusy
+import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -24,7 +26,9 @@ class TradeBatchController(
     private val status: (String) -> Unit,
     private val error: (String) -> Unit,
     // Rastro en trades.log de lo que se manda. (V) controller_lote.py: session.log
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    // candado de escrituras: un segundo toque no manda el lote otra vez
+    private val busy: TradeBusy = TradeBusy()
 ) {
 
     // Una tarjeta del lote: su indice fija el orden del resumen.
@@ -47,10 +51,10 @@ class TradeBatchController(
     )
 
     fun send(items: List<Item>, dry: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.LOTE) {
             if (items.isEmpty()) {
                 status("No hay tarjetas con lado elegido.")
-                return@launch
+                return@ejecutar
             }
             // un broker, un job: dentro van en serie con su propio ritmo
             val resultados = coroutineScope {

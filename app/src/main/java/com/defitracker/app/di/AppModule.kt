@@ -94,6 +94,12 @@ object AppModule {
             .create(BingxApi::class.java)
     }
 
+    // velas del escaner de alertas: guarda la ultima tanda para pedir solo la cola
+    @Provides
+    @Singleton
+    fun provideScanCandleStore(): com.defitracker.app.alerts.ScanCandleStore =
+        com.defitracker.app.alerts.ScanCandleStore()
+
     @Provides
     @Singleton
     @Named("rest")

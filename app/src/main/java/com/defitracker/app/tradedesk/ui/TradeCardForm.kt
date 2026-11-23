@@ -72,7 +72,9 @@ fun TradeCardForm(
     onError: (String) -> Unit,
     // lo que la tarjeta enviaria y el lado elegido para el lote: la pantalla los
     // junta para ENVIAR TODAS
-    onLote: (side: String, form: CardForm?) -> Unit = { _, _ -> }
+    onLote: (side: String, form: CardForm?) -> Unit = { _, _ -> },
+    // una escritura esta viajando: los botones de envio quedan apagados
+    busy: Boolean = false
 ) {
     // lo escrito se salva al girar la pantalla; las claves, nunca
     var apalancamiento by rememberSaveable(card.card.id) { mutableStateOf(card.card.leverage) }
@@ -227,7 +229,7 @@ fun TradeCardForm(
                 texto = "Compra LONG",
                 color = AppGreen,
                 contenido = Color.Black,
-                enabled = listo,
+                enabled = listo && !busy,
                 modifier = Modifier.weight(1f),
                 onClick = {
                     enviar(card, "LONG", apalancamiento, tamano, tp, sl, margen, modo, limite, precio, onSubmit, onError)
@@ -237,7 +239,7 @@ fun TradeCardForm(
                 texto = "Venta SHORT",
                 color = AppRed,
                 contenido = Color.White,
-                enabled = listo,
+                enabled = listo && !busy,
                 modifier = Modifier.weight(1f),
                 onClick = {
                     enviar(card, "SHORT", apalancamiento, tamano, tp, sl, margen, modo, limite, precio, onSubmit, onError)

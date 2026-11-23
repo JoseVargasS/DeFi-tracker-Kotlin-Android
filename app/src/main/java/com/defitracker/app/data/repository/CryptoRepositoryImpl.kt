@@ -330,11 +330,14 @@ class CryptoRepositoryImpl @Inject constructor(
         symbol: String,
         interval: String,
         source: String,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        // el escaner de alertas pide con false: datos frescos sin tocar klineCache,
+        // que es del chart y solo tiene 24 entradas
+        useCache: Boolean = true
     ): List<List<Any>> {
         val cacheKey = "$source:$symbol:$interval"
         // el rollover no puede comer cache o la vela nueva nunca aparece
-        if (!forceRefresh) {
+        if (useCache && !forceRefresh) {
             getFreshCachedKlines(cacheKey)?.let { return it }
         }
 
@@ -346,7 +349,7 @@ class CryptoRepositoryImpl @Inject constructor(
                 Brokers.TV -> tradingViewClient.getKlines(tvTicker(symbol), tvResolution(interval), tvCountbackFor(interval))
                 else -> getBinanceKlines(symbol, interval)
             }
-            if (klines.isNotEmpty()) {
+            if (useCache && klines.isNotEmpty()) {
                 klineCache[cacheKey] = CachedKlines(System.currentTimeMillis(), klines)
             }
             klines
@@ -354,7 +357,7 @@ class CryptoRepositoryImpl @Inject constructor(
             throw e
         } catch (e: Exception) {
             logNonFatal("Klines request failed for $symbol/$interval", e)
-            klineCache[cacheKey]?.rows ?: emptyList()
+            if (useCache) klineCache[cacheKey]?.rows ?: emptyList() else emptyList()
         }
     }
 

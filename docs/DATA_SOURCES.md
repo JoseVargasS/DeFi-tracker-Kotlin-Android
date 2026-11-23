@@ -343,6 +343,18 @@ Rules:
 `klineCache` is an LRU of 24 entries with a 30 s TTL; `sparkCache` is an LRU of 60
 entries with a 5 min TTL.
 
+**The divergence scanner does not use `klineCache`.** It calls
+`getKlines(..., useCache = false)` and keeps its own window in `alerts/ScanCandleStore`
+(1000 candles per `(source, symbol, interval)`): the first pass loads the full history like
+before, later passes ask `getLatestKlines(sinceTimeMs = last stored candle)` and merge by
+time (the same `syncTail` merge: replace by time, append what is newer, keep the last 1000),
+and it reloads everything when the newest stored candle is older than 3 timeframes (a gap)
+or every 6 h. Aggregated timeframes (`Timeframes.calendarAggregation` or MEXC with a factor
+> 1) and TV keep the full path. Before this, every pass wrote 16 pairs × 4 timeframes of
+history into `klineCache` and evicted whatever the chart had cached. `ScanCandleStoreTest`
+fixes the equivalence: tail merge vs full load must give the same candles, the same RSI
+(1e-12) and the same divergences.
+
 `chartPageCount` / `tvCountback` / durations live in `core/Timeframes.kt`, the single
 catalog. Never add a second timeframe list.
 
@@ -427,6 +439,41 @@ Do not try to build a per-broker C/V subchart: the data does not exist in those 
   every reconnect; there the string to grep first is the one causing the reconnect, not the
   reconnect itself. **Bitunix should not drop at all** while the PING is in place: a drop
   every ~61 s means the `PING` stopped being sent and the live candle is losing trades.
+
+---
+
+## 9. Measured cost (2026-11-22)
+
+Measured on the phone with a **temporary** OkHttp interceptor (tag `NETSTAT`) that counted
+requests and decoded response bytes per host and logged them every 60 s; the probe was
+removed after the run (grep for `NETSTAT` returns nothing). Each scenario is a 5-minute
+window with the screen on, and the table holds the mean of the steady-state minutes (the
+cold-start burst is excluded). Conditions: alerts **enabled** (4 timeframes: 1h / 2h / 4h /
+1d, 16 tracked pairs across the four scanned brokers), 20 tracked pairs in total.
+
+| Scenario | Before (req/min · KB/min) | After (req/min · KB/min) | Bytes |
+|---|---|---|---|
+| (a) Pairs list open | 64 · 1 938 | 46 · 447 | −77 % |
+| (b) 5m chart open | 140 · 2 299 | 94 · 573 | −75 % |
+| (c) background, alerts on | 72 · 2 198 | 43 · 399 | −82 % |
+| (d) Trading Zone open | 337 · 2 505 | 291 · 509 | −80 % |
+
+What changed: the divergence scanner stops re-downloading the full history every pass (§5)
+and the Trading Zone ticker no longer wakes up every 0,7 s for a broker with no keys and no
+cards. What did **not** change: the trading cadence (0,7 s ticker, 3 s account, 5 s price
+age), the scanner interval (60 s), the rate gates and the per-broker delays.
+
+Leftovers measured and deliberately not touched (owner decision, see `AGENTS.md`):
+
+- **Bitunix tail.** Its `getLatestKlines` still returns the full 200-candle page even with
+  `startMs` (≈14 KB per request), so (a) stays around 450 KB/min. A `limit`-based tail for
+  that client is the next win.
+- **BingX orders endpoint.** With the Trading Zone open it answers
+  `100410 endpoint trigger frequency limit` because `accountJob` polls orders every 3 s and
+  that endpoint does not take it. It fills `trades.log` with the same error every ~6 s.
+- **Background list polling.** `CryptoListViewModel`'s price and sparkline loops run in
+  `viewModelScope` and are not lifecycle-scoped, so they keep asking for data with the app
+  in the background (that is the ~18 req/min measured with alerts off).
 - A pair is `(symbol, source)`: adding `AVAXUSDT` on Bitunix must not overwrite or hide
   `AVAXUSDT` on Binance. Check `My Pairs` after adding the same base asset on two brokers,
   and check that deleting one leaves the other. The upsert is `OnConflictStrategy.REPLACE`

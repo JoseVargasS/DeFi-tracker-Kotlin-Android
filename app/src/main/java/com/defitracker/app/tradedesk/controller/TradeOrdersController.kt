@@ -5,6 +5,8 @@ import com.defitracker.app.tradedesk.domain.model.TradeModifyIntent
 import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
+import com.defitracker.app.tradedesk.session.TradeBusy
+import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -20,12 +22,14 @@ class TradeOrdersController(
     private val status: (String) -> Unit,
     private val error: (String) -> Unit,
     // Rastro en trades.log de lo que se manda. (V) controller_ordenes.py: session.log
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    // candado de escrituras: un segundo toque no manda otra solicitud
+    private val busy: TradeBusy = TradeBusy()
 ) {
 
     // Cancelar una orden. La UI ya confirmo.
     fun cancel(order: TradeOpenOrder) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.orden(order)) {
             try {
                 gateway.cancelOrders(order.exchange, listOf(order.orderId to order.symbol))
                 log("OK  cancelada ${order.symbol} ${order.orderId}")
@@ -47,10 +51,10 @@ class TradeOrdersController(
 
     // Cancelar todas las ordenes vivas de los brokers con ordenes.
     fun cancelAll(orders: List<TradeOpenOrder>) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.CANCELAR_TODO) {
             if (orders.isEmpty()) {
                 status("Sin ordenes pendientes")
-                return@launch
+                return@ejecutar
             }
             val fallos = mutableListOf<String>()
             for (broker in orders.map { it.exchange }.distinct()) {
@@ -86,10 +90,10 @@ class TradeOrdersController(
         tp: Double?,
         sl: Double?
     ) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.orden(order)) {
             if (monto <= 0.0 || price == null || price <= 0.0) {
                 error("Datos invalidos: revisa el monto y el precio.")
-                return@launch
+                return@ejecutar
             }
             val lev = order.leverage.coerceAtLeast(1)
             val notional = monto * lev
@@ -123,7 +127,7 @@ class TradeOrdersController(
                         error(
                             "El broker todavía no canceló la orden anterior. Reintenta en un segundo."
                         )
-                        return@launch
+                        return@ejecutar
                     }
                     gateway.openOrder(
                         TradeOpenIntent(

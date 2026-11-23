@@ -67,6 +67,8 @@ fun TradeTabs(
     historyMore: Boolean,
     selected: Set<String>,
     tab: Int,
+    // una escritura esta viajando: los botones de escritura quedan apagados
+    busy: Boolean = false,
     onTab: (Int) -> Unit,
     onLoadMore: () -> Unit,
     onRefresh: () -> Unit,
@@ -120,6 +122,7 @@ fun TradeTabs(
                 PositionsTab(
                     positions = positions,
                     selected = selected,
+                    busy = busy,
                     onToggle = onToggle,
                     onClose = onClose,
                     onTpsl = onTpsl,
@@ -131,6 +134,7 @@ fun TradeTabs(
                 PositionsBar(
                     marcadas = selected.size,
                     total = positions.size,
+                    busy = busy,
                     onCloseSelected = onCloseSelected,
                     onBreakEvenAll = onBreakEvenAll,
                     onCloseAll = onCloseAll
@@ -138,6 +142,7 @@ fun TradeTabs(
             }
             1 -> OrdersTab(
                 orders = orders,
+                busy = busy,
                 onCancel = onCancelOrder,
                 onCancelAll = onCancelAllOrders,
                 onEdit = onEditOrder
@@ -158,6 +163,7 @@ fun TradeTabs(
 fun PositionsTab(
     positions: List<TradePosition>,
     selected: Set<String>,
+    busy: Boolean = false,
     onToggle: (TradePosition) -> Unit,
     onClose: (TradePosition, Double, Double?) -> Unit,
     onTpsl: (TradePosition) -> Unit,
@@ -191,6 +197,7 @@ fun PositionsTab(
             PositionRow(
                 posicion = posicion,
                 marcada = clavePosicion(posicion) in selected,
+                busy = busy,
                 onToggle = { onToggle(posicion) },
                 onClose = { pct, precio -> onClose(posicion, pct, precio) },
                 onTpsl = { onTpsl(posicion) },
@@ -208,6 +215,7 @@ fun PositionsTab(
 private fun PositionsBar(
     marcadas: Int,
     total: Int,
+    busy: Boolean,
     onCloseSelected: () -> Unit,
     onBreakEvenAll: () -> Unit,
     onCloseAll: () -> Unit
@@ -222,7 +230,7 @@ private fun PositionsBar(
     ) {
         Button(
             onClick = onCloseSelected,
-            enabled = marcadas > 0,
+            enabled = marcadas > 0 && !busy,
             colors = ButtonDefaults.buttonColors(containerColor = InputBg, contentColor = Color.White),
             modifier = Modifier.weight(1f)
         ) {
@@ -230,7 +238,7 @@ private fun PositionsBar(
         }
         Button(
             onClick = onBreakEvenAll,
-            enabled = marcadas > 0,
+            enabled = marcadas > 0 && !busy,
             colors = ButtonDefaults.buttonColors(containerColor = InputBg, contentColor = AppGold),
             modifier = Modifier.weight(1f)
         ) {
@@ -238,7 +246,7 @@ private fun PositionsBar(
         }
         Button(
             onClick = onCloseAll,
-            enabled = total > 0,
+            enabled = total > 0 && !busy,
             colors = ButtonDefaults.buttonColors(containerColor = AppRed, contentColor = Color.White),
             modifier = Modifier.weight(1f)
         ) {
@@ -251,6 +259,7 @@ private fun PositionsBar(
 private fun PositionRow(
     posicion: TradePosition,
     marcada: Boolean,
+    busy: Boolean,
     onToggle: () -> Unit,
     onClose: (Double, Double?) -> Unit,
     onTpsl: () -> Unit,
@@ -356,10 +365,10 @@ private fun PositionRow(
 
             // gestion de la posicion: TP/SL, break-even y margen (pasa con DRY-RUN)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TradeMini("TP/SL", onTpsl)
-                TradeMini("BE", onBreakEven)
-                TradeMini("Margen", onMargin)
-                TradeMini("Reverse", onReverse)
+                TradeMini("TP/SL", enabled = !busy, onClick = onTpsl)
+                TradeMini("BE", enabled = !busy, onClick = onBreakEven)
+                TradeMini("Margen", enabled = !busy, onClick = onMargin)
+                TradeMini("Reverse", enabled = !busy, onClick = onReverse)
             }
 
             Spacer(modifier = Modifier.padding(vertical = 4.dp))
@@ -394,7 +403,7 @@ private fun PositionRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TradeMini(if (limite) "Límite" else "Mercado") { limite = !limite }
+                TradeMini(if (limite) "Límite" else "Mercado", enabled = !busy) { limite = !limite }
                 if (limite) {
                     TradeInput(
                         value = precio,
@@ -410,7 +419,7 @@ private fun PositionRow(
             Button(
                 onClick = { onClose(pct.toDouble(), precioLimite?.takeIf { it > 0.0 }) },
                 // si ese % redondea a 0 no se puede cerrar: se explica arriba
-                enabled = vol > 0.0 && (!limite || (precioLimite ?: 0.0) > 0.0),
+                enabled = vol > 0.0 && !busy && (!limite || (precioLimite ?: 0.0) > 0.0),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (posicion.pnl >= 0.0) AppGreen else AppRed,
                     contentColor = if (posicion.pnl >= 0.0) Color.Black else Color.White
@@ -432,6 +441,7 @@ private fun PositionRow(
 @Composable
 fun OrdersTab(
     orders: List<TradeOpenOrder>,
+    busy: Boolean = false,
     onCancel: (TradeOpenOrder) -> Unit,
     onCancelAll: () -> Unit,
     onEdit: (TradeOpenOrder) -> Unit
@@ -450,7 +460,7 @@ fun OrdersTab(
                     modifier = Modifier.weight(1f)
                 )
                 if (orders.isNotEmpty()) {
-                    TradeMiniDanger("Cancelar todo") { onCancelAll() }
+                    TradeMiniDanger("Cancelar todo", enabled = !busy) { onCancelAll() }
                 }
             }
         }
@@ -463,6 +473,7 @@ fun OrdersTab(
         ) { _, orden ->
             OrderRow(
                 orden = orden,
+                busy = busy,
                 onCancel = { onCancel(orden) },
                 onEdit = { onEdit(orden) }
             )
@@ -473,6 +484,7 @@ fun OrdersTab(
 @Composable
 private fun OrderRow(
     orden: TradeOpenOrder,
+    busy: Boolean,
     onCancel: () -> Unit,
     onEdit: () -> Unit
 ) {
@@ -539,43 +551,50 @@ private fun OrderRow(
             TradeField("Estado", orden.status.ifEmpty { "Pendiente" })
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TradeMini("Editar", onEdit)
-                TradeMiniDanger("Cancelar", onCancel)
+                TradeMini("Editar", enabled = !busy, onClick = onEdit)
+                TradeMiniDanger("Cancelar", enabled = !busy, onClick = onCancel)
             }
         }
     }
 }
 
-// Un boton chico de la fila de posicion (TP/SL, BE, Margen).
+// Un boton chico de la fila (TP/SL, BE, Margen).
+// Apagado mientras hay una escritura en curso: el toque no hace nada.
 @Composable
-private fun TradeMini(texto: String, onClick: () -> Unit) {
+private fun TradeMini(texto: String, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         text = texto,
-        color = AppGold,
+        color = if (enabled) AppGold else TextGray,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(InputBg)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }
+            .clickable(
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Button
+            ) { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp)
     )
 }
 
 // El mismo boton chico para lo destructivo (cancelar).
 @Composable
-private fun TradeMiniDanger(texto: String, onClick: () -> Unit) {
+private fun TradeMiniDanger(texto: String, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         text = texto,
-        color = AppRed,
+        color = if (enabled) AppRed else TextGray,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(InputBg)
-            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }
+            .clickable(
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Button
+            ) { onClick() }
             .padding(horizontal = 10.dp, vertical = 6.dp)
     )
 }

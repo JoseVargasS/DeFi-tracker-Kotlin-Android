@@ -24,6 +24,9 @@ class TradeViewModel @Inject constructor(
 
     val state = session.state
 
+    // escrituras en curso: la pantalla apaga los botones mientras viajan
+    val busyClaves = session.busy.claves
+
     fun start() = session.start()
     fun stop() = session.stop()
 

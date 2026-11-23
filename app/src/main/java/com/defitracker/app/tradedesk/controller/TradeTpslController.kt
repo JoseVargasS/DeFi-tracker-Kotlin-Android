@@ -11,6 +11,8 @@ import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.tradedesk.domain.model.TradeStop
 import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
+import com.defitracker.app.tradedesk.session.TradeBusy
+import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -29,7 +31,9 @@ class TradeTpslController(
     private val status: (String) -> Unit,
     private val error: (String) -> Unit,
     // Rastro en trades.log de lo que se manda. (V) controller_tpsl.py: session.log
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    // candado de escrituras: un segundo toque no manda otra solicitud
+    private val busy: TradeBusy = TradeBusy()
 ) {
 
     // Resultado desconocido: se consulta al broker sin reenviar nada.
@@ -39,8 +43,13 @@ class TradeTpslController(
     // `esBe` = el SL salio del boton Break-even: ahi el precio no puede haberlo
     // dejado del lado de la ganancia.
     fun apply(position: TradePosition, tp: Double?, sl: Double?, esBe: Boolean = false) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.fila(position)) {
             try {
+                // el boton queda apagado mientras viaja: la barra dice que esta pasando
+                status(
+                    if (esBe) "Poniendo a BE · ${position.symbol}…"
+                    else "Actualizando TP/SL · ${position.symbol}…"
+                )
                 val avisos = aplicar(position, tp, sl, esBe)
                 log("OK  tpsl ${position.symbol} tp=$tp sl=$sl (${position.exchange})")
                 status("TP/SL actualizado · ${position.symbol}")
@@ -85,10 +94,10 @@ class TradeTpslController(
 
     // Poner a BE todas las marcadas: un solo resumen al final, como el lote.
     fun breakEvenAll(positions: List<TradePosition>) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.BE_TODAS) {
             if (positions.isEmpty()) {
                 status("Marca al menos una posicion con el checkbox.")
-                return@launch
+                return@ejecutar
             }
             var aplicados = 0
             val fallos = mutableListOf<String>()
@@ -134,11 +143,12 @@ class TradeTpslController(
 
     // Anadir o quitar margen. Pasa con DRY-RUN (gestion de riesgo).
     fun margin(position: TradePosition, amount: Double, add: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.fila(position)) {
             if (amount <= 0.0) {
                 error("Escribe un monto en USDT mayor que cero.")
-                return@launch
+                return@ejecutar
             }
+            status("Cambiando margen · ${position.symbol}…")
             try {
                 gateway.changeMargin(
                     TradeMarginIntent(

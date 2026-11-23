@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.IBinder
 import android.util.Log
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.Timeframes
 import com.defitracker.app.data.local.DivAlertDao
 import com.defitracker.app.data.local.DivAlertEntity
 import com.defitracker.app.data.local.TrackedPairDao
@@ -47,6 +48,8 @@ class DivScanService : Service() {
     @Inject lateinit var priceAlertDao: com.defitracker.app.data.local.PriceAlertDao
     @Inject lateinit var monitorPrefs: DivMonitorPrefs
     @Inject lateinit var notifier: DivAlertNotifier
+    // velas de la vuelta anterior: la primera carga es completa y despues solo la cola
+    @Inject lateinit var scanStore: ScanCandleStore
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -117,18 +120,7 @@ class DivScanService : Service() {
                 if (!scope.isActive) return
                 try {
                     // el repo mapea el TF por fuente; el scanner usa el mismo mapeo que el chart
-                    val rows = repository.getKlines(
-                        pair.symbol,
-                        intervalForSource(pair.source, interval),
-                        pair.source,
-                        forceRefresh = true
-                    )
-                    if (rows.size < MIN_CANDLES) {
-                        delay(pairDelayMs(pair.source))
-                        continue
-                    }
-                    val candles = rows.toCandleList()
-                        .forSourceInterval(pair.source, interval)
+                    val candles = leerVelas(pair.source, pair.symbol, interval)
                         .withLiveCandlePrice(interval, livePrice)
                     if (candles.size < MIN_CANDLES) {
                         delay(pairDelayMs(pair.source))
@@ -174,6 +166,63 @@ class DivScanService : Service() {
         throw e
     } catch (_: Exception) {
         0.0
+    }
+
+    // Velas del par/TF para una vuelta del escaner.
+    //
+    // La primera vuelta de cada (source, symbol, interval) baja el historial
+    // completo, igual que antes. Las siguientes piden solo la cola
+    // (`getLatestKlines`) y la pegan por tiempo, que es el mismo merge de
+    // `syncTail` en el chart. Se vuelve al historial completo si hay hueco o cada
+    // 6 h (`ScanCandleStore`). Los TF agregados y TV siguen como siempre.
+    //
+    // El escaner no toca `klineCache` (`useCache = false`): ese cache es del chart.
+    private suspend fun leerVelas(
+        source: String,
+        symbol: String,
+        interval: String
+    ): List<CandleData> {
+        val sourceInterval = intervalForSource(source, interval)
+        val agregado = esAgregado(source, interval)
+        val guardadas = if (agregado) null else scanStore.velas(source, symbol, interval)
+
+        if (guardadas != null &&
+            !scanStore.necesitaCargaCompleta(source, symbol, interval, candleDurationMs(interval))
+        ) {
+            val cola = repository.getLatestKlines(
+                symbol,
+                sourceInterval,
+                source,
+                sinceTimeMs = guardadas.last().time
+            )
+            if (cola.isNotEmpty()) {
+                val frescas = cola.toCandleList().forSourceInterval(source, interval)
+                val mezcladas = ScanCandles.merge(guardadas, frescas)
+                scanStore.guardar(source, symbol, interval, mezcladas)
+                return mezcladas
+            }
+            // el exchange no trajo nada nuevo: se sigue con lo guardado
+            return guardadas
+        }
+
+        val rows = repository.getKlines(
+            symbol,
+            sourceInterval,
+            source,
+            forceRefresh = true,
+            useCache = false
+        )
+        if (rows.isEmpty()) return guardadas.orEmpty()
+        val velas = rows.toCandleList().forSourceInterval(source, interval)
+        if (!agregado) scanStore.guardar(source, symbol, interval, velas)
+        return velas
+    }
+
+    // TF que el exchange no publica tal cual: los agrega el repo (MEXC) o el
+    // chart (5d, 2w). Esos siguen con la carga completa de siempre.
+    private fun esAgregado(source: String, interval: String): Boolean {
+        if (Timeframes.calendarAggregation(interval) != null) return true
+        return source == Brokers.MEXC && Timeframes.mexcKlinePlan(interval).second > 1
     }
 
     // alertas de precio LONG/SHORT: secuencial con pausa, renotifica cada 5 min.

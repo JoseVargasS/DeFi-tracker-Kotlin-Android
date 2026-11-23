@@ -5,6 +5,7 @@ import java.util.Locale
 import kotlin.math.*
 import com.defitracker.app.ui.theme.ChartColors
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color as GraphicsColor
@@ -527,6 +528,11 @@ internal class PriceCombinedChart(
         super.onSizeChanged(w, h, oldw, oldh)
     }
 
+    // Lint marca WrongCall porque `super.onDraw` se llama desde aqui y no desde
+    // `onDraw`: es a proposito. El pintado base de MPAndroidChart vive en esta
+    // extension para que `onDraw` decida el orden (base + overlays). Sin el
+    // super, el chart queda en blanco.
+    @SuppressLint("WrongCall")
     internal fun drawBaseChart(canvas: Canvas) {
         super.onDraw(canvas)
     }

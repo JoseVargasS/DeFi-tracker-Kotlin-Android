@@ -28,6 +28,14 @@ Rules that keep the result identical across brokers:
 - **Same live candle.** Binance, MEXC and BingX publish the in-progress candle; Bitunix does
   not, so the scanner synthesizes it and fills it with the REST price
   (`withLiveCandlePrice`), the same way the chart fills it with the socket price.
+- **Only the tail is fetched after the first pass.** `alerts/ScanCandleStore` keeps the last
+  window (1000 candles) per `(source, symbol, interval)`: the first pass loads the full
+  history and every later pass asks `getLatestKlines(sinceTimeMs = last stored candle)` and
+  merges by time (the `syncTail` merge). A gap (the newest stored candle older than 3
+  timeframes) or 6 h trigger a full reload; aggregated timeframes and TV keep the old path.
+  The scanner also calls `getKlines(..., useCache = false)`, so it never evicts the chart's
+  24-entry `klineCache`. `ScanCandleStoreTest` proves the merge gives the same candles, RSI
+  and divergences as a full load.
 - **The id carries the source.** `divAlertId(source, symbol, interval, kind, candleTime)`:
   Binance and Bitunix share the symbol (`BTCUSDT`), so without the source one broker's
   divergence suppressed the other's. The same applies to the dedupe queries
@@ -42,8 +50,8 @@ Rules that keep the result identical across brokers:
 - The alert row shows the broker chip (`BrokerColors.of(source)`) so you can see which
   exchange fired it, and tapping it opens the chart of that broker.
 
-Guarded by `DivAlertIdTest` (ids per source) and `ChartIntervalsTest` (interval mapping and
-aggregation for every source).
+Guarded by `DivAlertIdTest` (ids per source), `ChartIntervalsTest` (interval mapping and
+aggregation for every source) and `ScanCandleStoreTest` (incremental tail == full load).
 
 ---
 

@@ -55,6 +55,9 @@ class TradeSession @Inject constructor(
 
     internal val historyStore = TradeHistoryStore(gateway, archive)
 
+    // Escrituras en curso: la UI apaga los botones y un segundo toque no manda nada.
+    internal val busy = TradeBusy()
+
     // `log`, `emitAlert` y `emitError` viven en TradeEvents.kt.
 
     // Escrituras (abrir/cerrar): viven en el controller, no aqui.
@@ -65,7 +68,8 @@ class TradeSession @Inject constructor(
         snapshots = { broker -> positionsSnapshot(broker) },
         status = { texto -> state.status.value = texto },
         error = { texto -> emitAlert(texto) },
-        log = { texto -> log(texto) }
+        log = { texto -> log(texto) },
+        busy = busy
     )
 
     // TP/SL, break-even y margen: gestion de riesgo, pasa con DRY-RUN.
@@ -76,7 +80,8 @@ class TradeSession @Inject constructor(
         refPrice = { broker, symbol -> precioRef(broker, symbol) },
         status = { texto -> state.status.value = texto },
         error = { texto -> emitAlert(texto) },
-        log = { texto -> log(texto) }
+        log = { texto -> log(texto) },
+        busy = busy
     )
 
     // Cancelar y modificar ordenes vivas.
@@ -86,7 +91,8 @@ class TradeSession @Inject constructor(
         refresh = { broker -> refreshAccount(broker) },
         status = { texto -> state.status.value = texto },
         error = { texto -> emitAlert(texto) },
-        log = { texto -> log(texto) }
+        log = { texto -> log(texto) },
+        busy = busy
     )
 
     // ENVIAR TODAS: brokers en paralelo, tarjetas en serie por broker.
@@ -96,7 +102,8 @@ class TradeSession @Inject constructor(
         refresh = { broker -> refreshAccount(broker) },
         status = { texto -> state.status.value = texto },
         error = { texto -> emitAlert(texto) },
-        log = { texto -> log(texto) }
+        log = { texto -> log(texto) },
+        busy = busy
     )
 
     internal val lock = Any()

@@ -65,6 +65,8 @@ import com.defitracker.app.ui.theme.TextGray
 fun TradeDeck(
     cards: List<TradeCardState>,
     availability: Map<String, Set<String>>,
+    // una escritura esta viajando: se apagan los botones de envio
+    busy: Boolean = false,
     connected: (String) -> Boolean,
     onAdd: () -> Unit,
     onRemove: (TradeCardState) -> Unit,
@@ -95,6 +97,7 @@ fun TradeDeck(
                     index = page,
                     total = cards.size,
                     availability = availability,
+                    busy = busy,
                     connected = connected,
                     onRemove = { onRemove(cards[page]) },
                     onMove = { destino -> onMove(cards[page], destino) },
@@ -135,15 +138,15 @@ fun TradeDeck(
             }
             Text(
                 text = "ENVIAR TODAS ($loteCount)",
-                color = if (loteCount > 0) Color.Black else TextGray,
+                color = if (loteCount > 0 && !busy) Color.Black else TextGray,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (loteCount > 0) AppGold else InputBg)
+                    .background(if (loteCount > 0 && !busy) AppGold else InputBg)
                     .clickable(
-                        enabled = loteCount > 0,
+                        enabled = loteCount > 0 && !busy,
                         role = androidx.compose.ui.semantics.Role.Button
                     ) { onSendAll() }
                     .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -190,6 +193,7 @@ private fun TradeCardView(
     index: Int,
     total: Int,
     availability: Map<String, Set<String>>,
+    busy: Boolean = false,
     connected: (String) -> Boolean,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit,
@@ -366,7 +370,8 @@ private fun TradeCardView(
                 onPersist = onPersist,
                 onSubmit = onSubmit,
                 onError = onError,
-                onLote = onLote
+                onLote = onLote,
+                busy = busy
             )
         }
     }

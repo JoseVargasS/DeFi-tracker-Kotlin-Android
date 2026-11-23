@@ -196,6 +196,9 @@ These are the rules; the file map, flows, cadences and verification recipes are 
   nobody consuming it silently loses an order error.
 - **Writes are serialized per broker** with `TradeRateGate` (MEXC 2/s, Bitunix 4/s,
   BingX 2/s). A batch may run brokers in parallel; the cards of one broker never.
+- **One write per row at a time.** `TradeBusy` wraps every controller entry point; a second
+  tap is dropped before it reaches the network and the screen disables its write buttons from
+  `TradeViewModel.busyClaves`. Never add a write path that bypasses `busy.ejecutar(...)`.
 - **Every broker call goes through `TradeBrokerGateway`.** The UI and the controllers never
   build a client or a signature themselves.
 - **Keys never leave the keystore** (`TradeKeyStore`, AES-GCM in `noBackupFilesDir`) and never

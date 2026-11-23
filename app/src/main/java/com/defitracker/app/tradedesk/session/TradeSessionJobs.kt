@@ -18,41 +18,57 @@ import kotlinx.coroutines.isActive
 // (V) session.py: _hilo_precios / _hilo_cuenta / _hilo_secundario
 
 // Precios de un broker: round-robin sobre sus tarjetas, 0,7 s entre requests.
+// Sin claves o sin tarjetas no hay nada que pedir: se reevalua cada 3 s en vez
+// de dar vueltas cada 0,7 s (las posiciones ya traen su markPrice del accountJob).
 internal suspend fun TradeSession.tickerJob(broker: String) {
     val backoff = TradeBackoff()
     var indice = 0
     while (currentCoroutineContext().isActive) {
         val lista = cardsOf(broker)
-        if (lista.isNotEmpty() && gateway.connected(broker)) {
-            val card = lista[indice % lista.size]
-            indice++
-            try {
-                val ticker = gateway.ticker(broker, card.symbol)
-                if (ticker.price > 0.0) {
-                    prices.put(broker, card.symbol, ticker.price, ticker.changePct)
-                    synchronized(lock) {
-                        cardPrices[card.id] = TradePrice(
-                            ticker.price,
-                            ticker.changePct,
-                            System.nanoTime() / 1_000_000L
-                        )
-                    }
-                    state.tickers.update {
-                        it + ("$broker|${TradeSymbols.canonical(card.symbol)}" to ticker)
-                    }
-                    publishCards()
+        if (!gateway.connected(broker) || lista.isEmpty()) {
+            delay(SIN_TRABAJO_MS)
+            continue
+        }
+        val card = lista[indice % lista.size]
+        indice++
+        try {
+            val ticker = gateway.ticker(broker, card.symbol)
+            if (ticker.price > 0.0) {
+                prices.put(broker, card.symbol, ticker.price, ticker.changePct)
+                synchronized(lock) {
+                    cardPrices[card.id] = TradePrice(
+                        ticker.price,
+                        ticker.changePct,
+                        System.nanoTime() / 1_000_000L
+                    )
                 }
-                backoff.succeeded()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                backoff.failed()
-                emitError("precio ${card.symbol}: ${e.message ?: "error"}")
+                state.tickers.update {
+                    it + ("$broker|${TradeSymbols.canonical(card.symbol)}" to ticker)
+                }
+                publishCards()
             }
+            backoff.succeeded()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            backoff.failed()
+            emitError("precio ${card.symbol}: ${e.message ?: "error"}")
         }
         delay((backoff.waitSeconds * 1000).toLong())
     }
 }
+
+// Precio por el socket compartido del chart (`observeLivePrices`), sin abrir uno
+// propio. Solo cubre los pares que la app sigue: los demas siguen por REST en
+// tickerJob. (V) docs/DATA_SOURCES.md §2.1
+//
+// NO se usa todavia, y es a proposito: `observeLivePrices` sigue a TODOS los
+// pares seguidos (hoy 20), asi que abrir el socket para 2 tarjetas mete mas KB
+// de los que ahorra en REST. Se podria activar el dia que exista una version
+// filtrada por simbolos.
+
+// cada cuanto se reevalua un broker que no tiene nada que pedir
+private const val SIN_TRABAJO_MS = 3_000L
 
 // Posiciones y ordenes de los tres brokers, cada uno por su lado.
 internal suspend fun TradeSession.accountJob() {

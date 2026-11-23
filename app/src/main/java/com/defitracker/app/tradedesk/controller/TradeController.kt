@@ -11,6 +11,8 @@ import com.defitracker.app.tradedesk.domain.model.TradeCloseIntent
 import com.defitracker.app.tradedesk.domain.model.TradeOpenIntent
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
+import com.defitracker.app.tradedesk.session.TradeBusy
+import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -38,7 +40,9 @@ class TradeController(
     private val cierreEsperaMs: Long = CIERRE_ESPERA_MS,
     private val cierreSondeoMs: Long = CIERRE_SONDEO_MS,
     // Rastro en trades.log de lo que se manda. (V) controller.py: session.log
-    private val log: (String) -> Unit = {}
+    private val log: (String) -> Unit = {},
+    // candado de escrituras: un segundo toque no manda otra solicitud
+    private val busy: TradeBusy = TradeBusy()
 ) {
 
     // Resultado desconocido: se consulta al broker sin reenviar nada.
@@ -53,7 +57,7 @@ class TradeController(
         dry: Boolean,
         refPrice: Double
     ) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.apertura(exchange, symbol)) {
             // lo que habia antes: sirve para verificar si la escritura llego
             val antes = snapshots(exchange)
             val intent = TradeOpenIntent(
@@ -77,7 +81,7 @@ class TradeController(
                     // el escritorio tambien deja rastro de la simulacion
                     log("OK  $mensaje")
                     status(mensaje)
-                    return@launch
+                    return@ejecutar
                 }
                 val resultado = gateway.openOrder(intent)
                 val mensaje = "$side enviado: ${TradeFormat.qty(resultado.qty)} ${unidad(exchange, symbol)} " +
@@ -102,10 +106,10 @@ class TradeController(
 
     // Cerrar una posicion de la fila, con ese porcentaje.
     fun close(position: TradePosition, pct: Double, price: Double?, dry: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.fila(position)) {
             if (dry) {
                 status("DRY-RUN: no se cerro ${position.symbol}")
-                return@launch
+                return@ejecutar
             }
             // el paso del cierre parcial va en la posicion (1 contrato en MEXC,
             // el qtyStep del par en los otros dos)
@@ -115,7 +119,7 @@ class TradeController(
                     "Cantidad invalida: ese ${pct.toInt()}% deja 0 ${unidad(position.exchange, position.symbol)}: " +
                         "la posicion tiene ${TradeFormat.qty(position.qty)}. Sube el porcentaje."
                 )
-                return@launch
+                return@ejecutar
             }
             val intent = TradeCloseIntent(
                 exchange = position.exchange,
@@ -154,14 +158,14 @@ class TradeController(
 
     // Cerrar las posiciones marcadas: cada una a mercado y por su volumen total.
     fun closeSelected(positions: List<TradePosition>, dry: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.CERRAR_MARCADAS) {
             if (positions.isEmpty()) {
                 status("Marca al menos una posicion con el checkbox.")
-                return@launch
+                return@ejecutar
             }
             if (dry) {
                 status("DRY-RUN: no se cerro ${positions.size} posicion(es)")
-                return@launch
+                return@ejecutar
             }
             val fallos = mutableListOf<String>()
             var cerradas = 0
@@ -206,10 +210,10 @@ class TradeController(
     // Revertir una posicion: cerrar y abrir la contraria. Pide confirmacion en
     // la UI y se bloquea con DRY-RUN. (V) controller.py: reverse
     fun reverse(position: TradePosition, dry: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.fila(position)) {
             if (dry) {
                 status("DRY-RUN: no se revirtio ${position.symbol}")
-                return@launch
+                return@ejecutar
             }
             val antesReverse = snapshots(position.exchange)
             try {
@@ -236,15 +240,15 @@ class TradeController(
     // broker un rato: el cierre es asincrono y "respondio OK" no es "cerro".
     // (V) controller.py: cerrar_todo + _quedan_abiertas
     fun closeAll(dry: Boolean) {
-        scope()?.launch {
+        busy.ejecutar(scope(), TradeBusyKeys.CERRAR_TODO) {
             if (dry) {
                 status("DRY-RUN: no se cerro nada")
-                return@launch
+                return@ejecutar
             }
             val brokers = TradeBrokers.ALL.filter { gateway.connected(it) }
             if (brokers.isEmpty()) {
                 status("No hay brokers con claves: no se cerro nada")
-                return@launch
+                return@ejecutar
             }
             val fallos = mutableListOf<String>()
             for (broker in brokers) {

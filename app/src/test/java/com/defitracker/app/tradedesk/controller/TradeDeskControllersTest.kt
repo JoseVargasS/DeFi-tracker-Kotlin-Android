@@ -145,7 +145,11 @@ class TradeDeskControllersTest {
         assertEquals(1, gateway.tpsl.size)
         assertEquals(120.0, gateway.tpsl.first().tp!!, 1e-9)
         assertEquals(95.0, gateway.tpsl.first().sl!!, 1e-9)
-        assertEquals(listOf("TP/SL actualizado · BTC_USDT"), estados)
+        // primero el aviso de que viaja (el boton queda apagado), despues el resultado
+        assertEquals(
+            listOf("Actualizando TP/SL · BTC_USDT…", "TP/SL actualizado · BTC_USDT"),
+            estados
+        )
         assertTrue(errores.isEmpty())
     }
 
@@ -200,7 +204,10 @@ class TradeDeskControllersTest {
         assertEquals(1, gateway.margenes.size)
         assertEquals(25.0, gateway.margenes.first().amount, 1e-9)
         assertEquals(false, gateway.margenes.first().add)
-        assertEquals(listOf("Margen quitado · BTC_USDT"), estados)
+        assertEquals(
+            listOf("Cambiando margen · BTC_USDT…", "Margen quitado · BTC_USDT"),
+            estados
+        )
     }
 
     // -------------------------------------------------------------------- lote

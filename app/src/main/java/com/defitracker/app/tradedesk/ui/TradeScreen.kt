@@ -65,6 +65,10 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
     val historyLoading by state.historyLoading.collectAsState()
     val historyMore by state.historyMore.collectAsState()
     val dryRun by state.dryRun.collectAsState()
+    // escrituras en curso (BE, TP/SL, cierre, lote...): mientras haya una, los
+    // botones de escritura quedan apagados y un segundo toque no manda nada
+    val busyClaves by viewModel.busyClaves.collectAsState()
+    val escribiendo = busyClaves.isNotEmpty()
 
     var tab by rememberSaveable { mutableStateOf(0) }
     var showSearch by remember { mutableStateOf(false) }
@@ -249,6 +253,8 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
         TradeDeck(
             cards = cards,
             availability = availability,
+            // mientras una escritura viaja, los botones de envio quedan apagados
+            busy = escribiendo,
             connected = viewModel::connected,
             onAdd = { showSearch = true },
             onRemove = { removeCard = it },
@@ -281,6 +287,7 @@ fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = vi
             historyMore = historyMore,
             selected = selected,
             tab = tab,
+            busy = escribiendo,
             onTab = { tab = it },
             onLoadMore = viewModel::loadMoreHistory,
             onRefresh = viewModel::refreshNow,
