@@ -17,11 +17,16 @@ and this file disagree, this file wins and the doc must be fixed in the same cha
 Do not move a *rule* out of this file. Rationale, measurements, long tables and
 step-by-step checklists belong in `docs/`.
 
+**Where to start:** read this file completely, find your area in the table below, and read
+that doc before touching code. If your area is not listed, follow the nearest neighbour and
+say so in the change. Every doc here is meant to be read *before* the first edit, not after.
+
 | You are touching | Read first |
 |---|---|
 | the price chart, `chart/*`, `CryptoDetailScreen.kt`'s `PriceChart` block, `CryptoDetailViewModel`'s chart code, indicators, overlays, the measure tool | `docs/CHART_PIPELINE.md` |
 | an endpoint, a cadence, a cache, a socket, the repository, the Pairs screen price flow | `docs/DATA_SOURCES.md` |
 | price alerts, notification channels, sounds, logcat triage | `docs/ALERTS_NOTIFICATIONS.md` |
+| the `Trading Zone` (`tradedesk/*`): orders, positions, TP/SL, DRY-RUN, broker keys, `trades.log`, the calendar | `docs/TRADE_DESK.md` |
 | colors, typography, spacing, chart hand-tuned values (px vs dp) | `docs/DESIGN.md` |
 | building, installing on a device, screenshots, counters, probes | `docs/DEVELOPMENT.md` |
 
@@ -69,12 +74,18 @@ not just "BUILD SUCCESSFUL". Build, device and measurement recipes: `docs/DEVELO
 - `core/Timeframes.kt`: single catalog for chart labels, durations, Binance/MEXC/TradingView mappings, alert intervals, MA timeframes, and chart aggregation rules.
 - `core/Brokers.kt`: single catalog for the `source` strings (`Bitunix`, `BingX`, `Binance`, `MEXC`, `TV`), the search chip order, futures/spot classification and source labels. Do not write the source strings by hand elsewhere.
 - `presentation/crypto_detail`: chart screen, chart ViewModel, pure indicator calculations, chart preferences, and per-symbol overlays.
+- `tradedesk/domain`: pure trading rules (symbols, sizing, PnL, TP/SL plan, month curve, archive R1–R4). No Android imports; unit-tested in JVM.
+- `tradedesk/data`: the three private broker clients (MEXC, Bitunix, BingX), their signatures, the keystore, `config.json` and `trades.log`.
+- `tradedesk/session`: the live session (singleton, foreground only), its jobs, its state and the event/log helpers.
+- `tradedesk/controller`: the only place that writes to a broker. The UI never calls a gateway directly.
+- `tradedesk/ui` + `tradedesk/service`: the `Trading Zone` screen and the read-only foreground watcher.
 
 Navigation: `app/src/main/java/com/defitracker/app/MainActivity.kt`.
 Repository contract: `app/src/main/java/com/defitracker/app/domain/repository/CryptoRepository.kt`.
 Repository implementation: `app/src/main/java/com/defitracker/app/data/repository/CryptoRepositoryImpl.kt`.
 
 Which file owns which chart responsibility: `docs/CHART_PIPELINE.md` §9.
+Trade desk file map, flows and cadences: `docs/TRADE_DESK.md` §2–§8.
 
 ## API Behavior
 
@@ -167,6 +178,36 @@ Why each of these exists, and how to verify it: `docs/CHART_PIPELINE.md` §2–�
 
 Channel ids, notification ids, the throttle, the per-broker scanner and silent-alert triage: `docs/ALERTS_NOTIFICATIONS.md`.
 
+## Trade Desk (real money)
+
+The `Trading Zone` sends **real orders** to MEXC, Bitunix and BingX with the user's keys.
+These are the rules; the file map, flows, cadences and verification recipes are in
+`docs/TRADE_DESK.md`.
+
+- **DRY-RUN starts ON on every cold start and is never persisted** (`TradeState.dryRun`).
+  Never write it to `config.json`, prefs or the keystore.
+- **Open and close are blocked while DRY-RUN is on; TP/SL, break-even and margin pass**
+  (they are risk management, not new exposure).
+- **A transport failure is an unknown result: never re-send.** `TradeTransportException` →
+  `emitAlert` + `TradeVerification` (read-only probes 0.4/1/2/3 s, then 3 × 2 s).
+- **Errors split in two, and this split is load-bearing:** a poller failure goes to the
+  status bar as `TradeEvent.Error` (8 s, with dedupe via `siguienteErrorDeBarra`); a write
+  failure goes to `TradeEvent.Alert` (modal, never auto-dismissed). Emitting an `Alert` with
+  nobody consuming it silently loses an order error.
+- **Writes are serialized per broker** with `TradeRateGate` (MEXC 2/s, Bitunix 4/s,
+  BingX 2/s). A batch may run brokers in parallel; the cards of one broker never.
+- **Every broker call goes through `TradeBrokerGateway`.** The UI and the controllers never
+  build a client or a signature themselves.
+- **Keys never leave the keystore** (`TradeKeyStore`, AES-GCM in `noBackupFilesDir`) and never
+  reach `trades.log`, an error message, a notification or a commit.
+- `TradeErrors.ipNotAuthorized(broker)` is user-visible: a whitelist failure must never become
+  an empty list or a generic error.
+- `config.json` is written atomically (`.tmp` + `ATOMIC_MOVE`); a failure keeps the previous
+  file and reports through the status bar.
+- `trades.log` rotates at 1 MB with 3 copies and carries `OK` / `ERR` / `cierre` lines only.
+- The trade desk is **foreground only**: `TradeSession` starts and stops with the screen. The
+  optional `TradeWatchService` is **read-only** — it never opens, closes or modifies anything.
+
 ## Critical Zones (do not touch without reading the doc)
 
 | Zone | Why | Read first |
@@ -183,6 +224,12 @@ Channel ids, notification ids, the throttle, the per-broker scanner and silent-a
 | `observeLivePrices()` | it is **shared** (`shareIn` on the repository's app scope): one socket per exchange for the whole app. Collecting a cold copy opens a second one | `docs/DATA_SOURCES.md` §2.1 |
 | the detail's live price | the socket wins, but only while its tick is fresh (>15 s = dead); without the guard a dead socket freezes the price silently | `docs/DATA_SOURCES.md` §4.1 |
 | the taker endpoint | the ratio endpoint only publishes closed buckets; the klines endpoint carries the live candle | `docs/DATA_SOURCES.md` §6 |
+| `TradeState.dryRun` + the DRY-RUN switch | must start ON and must never persist; a stale "real" is a live-money accident | `docs/TRADE_DESK.md` §3 |
+| `TradeTransportException` handling in `tradedesk/controller/*` | an unknown result re-sent duplicates real orders | `docs/TRADE_DESK.md` §3–§4 |
+| `TradeConfigStore.write` / `TradeArchive` writes | non-atomic writes lose `config.json` / `operaciones.json` | `docs/TRADE_DESK.md` §7 |
+| `TradeRateGate.RITMO_ORDEN` | exceeding a broker's write rate gets orders rejected | `docs/TRADE_DESK.md` §6 |
+| `siguienteErrorDeBarra` + the `TradeEvent` split | poller errors stick forever; order errors vanish in 8 s | `docs/TRADE_DESK.md` §5 |
+| `emitAlert` consumers in `TradeScreen.kt` | an `Alert` with no `when` branch loses the order error silently | `docs/TRADE_DESK.md` §5 |
 | `Timeframes.kt`, `Brokers.kt`, `ChartColors`, `BrokerColors`, `PriceFormat.kt` | shared sources of truth | this file |
 
 ## UI Guidelines
@@ -243,6 +290,7 @@ Before final response after code changes:
 - Check that UI changes keep existing labels/routes intact.
 - Confirm no unrelated files were reverted and no temporary probe was left behind.
 - For chart or alert changes, state which guarded test covers the change and update `docs/` if a contract changed.
+- For `tradedesk/*` changes, state which controller/domain test covers the write path (`TradeDeskControllersTest`, `TradeWritePayload*Test`, `TradeTpslTest`, `TradeBarTest`, `TradeLogTest`) and update `docs/TRADE_DESK.md` when a flow, cadence or broker contract changes. Never exercise a write against a real broker to "verify" a change; DRY-RUN plus tests is the contract.
 - Summarize changed files and behavior, not every small implementation detail.
 
 ## Environment And Device Verification
@@ -252,6 +300,8 @@ Before final response after code changes:
 - Unit tests run on the JVM without Robolectric or `returnDefaultValues`: Android classes (`Uri`, `Settings`, `Context`) throw. Keep decision logic in pure Kotlin if it must be tested.
 - Never rewrite Kotlin sources with PowerShell `Set-Content`/`Out-File`; it re-encodes UTF-8 (mojibake in accents, BOM). Use the editor tools.
 - Temporary probes (tick/rebuild counters) are fine for verification, but remove them and grep for leftovers before reporting.
+- The `Trading Zone` sets `FLAG_SECURE`: `adb shell screencap` is black there **by design**. Read that screen with `uiautomator dump` (the text tree still works) and its files with `adb shell run-as com.defitracker.app cat files/tradedesk/...`. Recipes: `docs/TRADE_DESK.md` §10.
+- Never leave the phone with probe data: a test card (e.g. `ZZZZZ_USDT`) or an open DRY-RUN batch is state, not a file, so `git status` will not remind you.
 - Steady state on 1m: ~20 chart updates per minute and **1 dataset rebuild per minute** (one per closed candle). More rebuilds means the gate regressed.
 
 Recipes and counters: `docs/DEVELOPMENT.md`.
@@ -270,3 +320,7 @@ Recipes and counters: `docs/DEVELOPMENT.md`.
 - Validating the alert sound URI from the app instead of letting the system play it.
 - Chasing `MediaPlayer` NPE lines in logcat: they come from MIUI, not from this app.
 - Assuming unit tests can touch Android framework classes.
+- Turning DRY-RUN off by default, persisting it, or re-sending an order after a transport error.
+- Letting a key, secret or signature reach `trades.log`, an error message or a notification.
+- Calling a broker client or building a signature outside `TradeBrokerGateway`, or parallelizing the writes of one broker.
+- Treating a trade-desk poller error as an order error (or the reverse): the first belongs to the status bar, the second to a modal.

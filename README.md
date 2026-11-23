@@ -26,6 +26,7 @@ The detail screen includes candlestick charts, volume, Bollinger Bands, StochRSI
 - Chart drawings, Fibonacci retracements, and LONG/SHORT position overlays persisted per symbol.
 - Pan started on a locked Fibonacci or drawing overlay keeps the chart smooth from the current touch position.
 - Pulse analysis sheet with multi-timeframe moving-average confluence, support/resistance, RSI divergence, sweep/reclaim, and market-structure context.
+- Trading Zone: read positions, orders, balances and history from MEXC, Bitunix and BingX with the user's own keys, and write orders (open, close, TP/SL, break-even, margin, cancel, modify, reverse, batch) **always starting in DRY-RUN**, with a confirmation dialog per write and a local `trades.log`.
 - Compose navigation with animated transitions.
 - Dark Material 3 UI tuned for a trading/portfolio app.
 - Splash screen with app branding.
@@ -136,6 +137,7 @@ app/src/main/java/com/defitracker/app/
 |   |   `-- Smc.kt
 |   |-- crypto_list/
 |   |-- transactions/
+|   |-- tradedesk/          (Trading Zone: domain, data, session, controller, ui, service)
 |   `-- wallet/
 |-- ui/theme/
 |-- DeFiTrackerApp.kt
@@ -144,7 +146,7 @@ app/src/main/java/com/defitracker/app/
 
 `core/Timeframes.kt` is the single catalog for interval labels, candle durations, Binance/MEXC/TradingView mappings, alert intervals, MA timeframes, taker support, and chart aggregation. Chart colors are centralized in `ui/theme/Color.kt` under `ChartColors`.
 
-Developer documentation: `AGENTS.md` is the working contract for agents and contributors (rules, chart map, critical zones), with the details split into `docs/CHART_PIPELINE.md` (chart data flow, dataset rebuild gate, viewport, incremental indicator caches and their invalidation), `docs/ALERTS_NOTIFICATIONS.md` (price alerts, notification channel per tone, sound URI rules) and `docs/DESIGN.md` (color/typography tokens, shared components, chart visual values and known visual debt).
+Developer documentation: `AGENTS.md` is the working contract for agents and contributors (rules, chart map, trade-desk rules, critical zones), with the details split into `docs/CHART_PIPELINE.md` (chart data flow, dataset rebuild gate, viewport, incremental indicator caches and their invalidation), `docs/DATA_SOURCES.md` (endpoints, sockets, cadences and cache costs), `docs/ALERTS_NOTIFICATIONS.md` (price alerts, notification channel per tone, sound URI rules), `docs/TRADE_DESK.md` (Trading Zone file map, money rules, broker quirks, `trades.log`, device verification) and `docs/DESIGN.md` (color/typography tokens, shared components, chart visual values and known visual debt). Build and device recipes: `docs/DEVELOPMENT.md`.
 
 ## Data Sources
 
@@ -335,6 +337,26 @@ Behavior:
 - Queries networks sequentially to avoid rate limits.
 - Filters CoinStats `Fill` records because they are synthetic balance entries rather than useful user transactions.
 - Groups transactions by network in the UI.
+
+### Trading Zone
+
+Files:
+
+- `tradedesk/ui/TradeScreen.kt` (entry screen, event queue and dialogs)
+- `tradedesk/session/TradeSession.kt` (foreground session) and `TradeSessionJobs.kt` (pollers)
+- `tradedesk/controller/*` (the only code that writes to a broker)
+- `tradedesk/data/broker/*` (MEXC, Bitunix and BingX private clients)
+
+Behavior:
+
+- Reads balances, positions, open orders, funding and history from the three brokers; the four bottom tabs are the same as the desktop app (Positions, Orders, History, Calendar).
+- Writes go through `TradeBrokerGateway` with a confirmation dialog, a per-broker rate gate and **DRY-RUN on by default** on every cold start. DRY-RUN is never persisted; open/close are blocked while it is on, while TP/SL, break-even and margin pass through it.
+- A transport failure is treated as an **unknown result**: the order is never re-sent automatically, and a read-only verification asks the broker what actually happened.
+- Keys are stored encrypted in the phone keystore (`tradedesk/data/keys/TradeKeyStore.kt`) and never reach a log, an error message or a notification.
+- `config.json` (deck cards), `operaciones.json` (local operations archive, merged with R1–R4), `trades.log` (1 MB × 3 rotation) and the CSV export live under `filesDir/tradedesk/`.
+- The optional `TradeWatchService` is a read-only foreground service: it shows open positions and PnL in a notification.
+
+Full contract, broker quirks, cadences and the device verification recipe: `docs/TRADE_DESK.md`.
 
 ## Local Database
 

@@ -1,0 +1,365 @@
+# Trade Desk — la mesa de trading del móvil
+
+Port del escritorio **Trade Desk** (Python/PySide6, `C:\Users\JoseV\Desktop\trade-desk`) a
+la app, en el paquete `com.defitracker.app.tradedesk`. Mueve **dinero real**: se abre desde
+el ítem `Trading Zone` de la barra inferior y arranca siempre en **DRY-RUN**.
+
+Las reglas duras están en `AGENTS.md` §"Trade Desk". Este doc explica el porqué, el mapa de
+archivos, los flujos y cómo verificarlo. Si algo aquí y `AGENTS.md` se contradicen, manda
+`AGENTS.md` y este doc se corrige en el mismo cambio.
+
+Los comentarios `(V) …` del código de `tradedesk/` dicen de dónde sale cada regla: el
+escritorio (con el nombre del archivo `.py`) o una sección de este doc.
+
+---
+
+## 1. Qué hace y qué no
+
+| Hace | No hace |
+|---|---|
+| Lee saldos, posiciones, órdenes abiertas e historial de MEXC, Bitunix y BingX | No opera al contado: solo futuros USDⓈ-M (USDT) |
+| Abre (mercado/límite), cierra (una, marcadas, todas), reverse y lote | No gestiona cuentas ni transferencias entre billeteras |
+| Gestiona TP/SL, break-even, margen, cancelar y modificar órdenes | No copia operaciones ni sigue a otros traders |
+| Importa `config.json` / `operaciones.json` del PC y exporta CSV | No sincroniza con el escritorio en vivo (solo import de archivos) |
+| Deja rastro en `trades.log` y archivo local de operaciones | No toca la base Room ni el chart |
+
+Los **cuatro pares de datos del chart** (Binance, MEXC, Bitunix, BingX spot/futuros públicos)
+son otra cosa: eso vive en `docs/DATA_SOURCES.md`. Aquí solo se usan las **APIs privadas**
+con claves del usuario.
+
+---
+
+## 2. Mapa de archivos
+
+`app/src/main/java/com/defitracker/app/tradedesk/`
+
+### `domain/` — reglas puras (sin Android, testeables en JVM)
+
+| Archivo | Responsabilidad |
+|---|---|
+| `TradeBrokers.kt` | Los tres ids (`mexc`, `bitunix`, `bingx`) y su título visible desde `core/Brokers.kt` |
+| `TradeSymbols.kt` | Símbolo canónico (`BTCUSDT`) y la forma de cada broker (`BTC_USDT`, `BTC-USDT`) |
+| `TradeFormat.kt` | Formatos de la mesa (precio, cantidad, PnL, USDT) |
+| `TradeNumbers.kt` | Redondeos y tolerancias numéricas |
+| `TradeForms.kt` | Formulario de la tarjeta: validación, nocional, volumen de cierre |
+| `TradeSizing.kt` | Tamaño → contratos/monedas según el paso del contrato |
+| `TradePairs.kt` | Filtro del buscador de pares |
+| `TradePnl.kt` | Neto = PnL − fee |
+| `TradeTpsl.kt` | Plan de TP/SL, cruce del bug 9, precio de break-even |
+| `TradeOperations.kt` | Agrupa órdenes del broker en una fila por operación |
+| `TradeCalendar.kt` | Días, semanas, métricas del mes y `curve()` (curva acumulada) |
+| `TradeCurve.kt` | Geometría pura de la curva (`monthCurve`) → `Canvas` |
+| `TradeDates.kt` | Fechas locales y textos de fecha |
+| `TradeRateGate.kt` | Ritmo de escrituras por broker (ver §6) |
+| `archive/TradeArchive.kt` | Archivo local de operaciones + reglas de fusión R1–R4 + cuarentena |
+| `archive/TradeArchiveJson.kt` | Lectura/escritura del JSON del archivo |
+| `model/*.kt` | `TradeCard`, `CardForm`, intents (`TradeOpenIntent`, `TradeCloseIntent`, `TradeTpslIntent`, `TradeMarginIntent`, `TradeModifyIntent`), `TradePosition`, `TradeOpenOrder`, `MarketContract`, `OperationRow`, … |
+
+### `data/` — HTTP, claves y archivos
+
+| Archivo | Responsabilidad |
+|---|---|
+| `broker/TradeBrokerClient.kt` | Interfaz común de los tres clientes privados |
+| `broker/MexcTradeClient.kt` | MEXC: firmas, `externalOid` de 24 hex, órdenes por contratos |
+| `broker/BitunixTradeClient.kt` | Bitunix: **todas** las llamadas firmadas (`signedGet`), stops en dos registros |
+| `broker/BingxTradeClient.kt` | BingX: `POST` **sin** `Content-Type: application/json`, condicionales |
+| `broker/TradeSigners.kt` | HMAC/firmas por broker (contrato testeado) |
+| `broker/TradeHttp.kt` | Cliente OkHttp de la mesa (timeouts, `retryOnConnectionFailure(false)` en MEXC) |
+| `broker/TradeJson.kt` | Parseo tolerante (`data` como objeto **o** lista suelta) |
+| `broker/TradeErrors.kt` | `TradeBrokerError` (código de negocio), `TradeTransportException` (resultado incierto) y el mapa de textos por código |
+| `broker/TradeIpClient.kt` | IP pública IPv4 de los brokers (whitelist) |
+| `keys/TradeKeyStore.kt` | Claves por broker en AES-GCM dentro de `noBackupFilesDir` |
+| `store/TradeConfigStore.kt` | `config.json` (tarjetas): lectura, escritura **atómica**, import |
+| `store/TradeLog.kt` | `trades.log`: formato, rotación 1 MB × 3, escritura en IO |
+
+### `session/` — la sesión viva (singleton, solo primer plano)
+
+| Archivo | Responsabilidad |
+|---|---|
+| `TradeSession.kt` | Ciclo de vida, tarjetas, catálogo, `start()`/`stop()`, refrescos |
+| `TradeSessionJobs.kt` | Los jobs: ticker, cuenta, secundario (historial/saldos/funding/IP), catálogo |
+| `TradeEvents.kt` | `log` (trades.log), `emitError` (poller) y `emitAlert` (escritura) |
+| `TradeState.kt` | Flujos que observa la UI + canal de eventos + `TEvents` |
+| `TradePolling.kt` | `TradeBackoff` (0,7 → 5 s) y `TradePriceCache` (5 s de edad) |
+| `TradeHistoryStore.kt` | Historial paginado, caché `(broker, orderId)` y fusión con el archivo |
+| `TradeBrokerGateway.kt` | Fachada de los tres clientes: lo único que usan controllers y jobs |
+
+### `controller/` — escrituras
+
+| Archivo | Responsabilidad |
+|---|---|
+| `TradeController.kt` | Abrir, cerrar una, cerrar marcadas, cerrar todo, reverse |
+| `TradeOrdersController.kt` | Cancelar, cancelar todo, modificar |
+| `TradeTpslController.kt` | TP/SL, break-even, break-even en lote, margen |
+| `TradeBatchController.kt` | `ENVIAR TODAS` (lote) |
+| `TradeVerification.kt` | Verificación de solo lectura cuando el resultado quedó desconocido |
+
+### `service/` y `ui/`
+
+| Archivo | Responsabilidad |
+|---|---|
+| `service/TradeWatchService.kt` | M6: foreground `dataSync`, lee posiciones cada 15 s (solo lectura) |
+| `ui/TradeScreen.kt` | Pantalla completa: cabecera, deck, tabs, diálogos y cola de eventos |
+| `ui/TradeViewModel.kt` | Puente con `TradeSession` (Hilt) |
+| `ui/TradeHeader.kt` | Saldos, IP, switch DRY-RUN y menú |
+| `ui/TradeDeck.kt` | Pager de tarjetas, puntos y `ENVIAR TODAS` |
+| `ui/TradeCardForm.kt` | La tarjeta (medidas en `docs/DESIGN.md` §4) |
+| `ui/TradeTabs.kt` | Las cuatro pestañas y la fila de posición/orden |
+| `ui/TradeCalendarTab.kt` | Calendario, métricas, curva del mes y CSV |
+| `ui/TradeHistoryTab.kt` | Historial con "Ver más" |
+| `ui/TradeDialogs.kt` / `TradePositionDialogs.kt` | Claves, import, TP/SL, margen, confirmaciones |
+| `ui/TradeConfirm.kt`, `TradePending.kt`, `TradeUi.kt`, `TradeBar.kt`, `TradeRefresh.kt` | Piezas compartidas, barra de estado y pull-to-refresh |
+
+---
+
+## 3. Las reglas del dinero (y por qué)
+
+1. **DRY-RUN arranca encendido en cada arranque en frío y no se persiste.** Está en
+   `TradeState.dryRun = MutableStateFlow(true)`. No se guarda en `config.json` ni en
+   preferencias: la app no puede "recordar" que el usuario apagó DRY-RUN.
+2. **Abrir y cerrar se bloquean con DRY-RUN; la gestión de riesgo pasa igual.** TP/SL, BE y
+   margen se aplican con DRY-RUN encendido porque no abren exposición nueva.
+3. **Fallo de transporte = resultado desconocido, nunca reenviar.** `TradeTransportException`
+   marca que la orden pudo haber llegado. El controller emite el aviso `No pudimos confirmar…`
+   (modal) y lanza `TradeVerification`, que consulta al broker en **0,4 / 1 / 2 / 3 s** y
+   luego 3 reintentos a 2 s. Si no hay respuesta, lo dice. Jamás un `openOrder` de reintento.
+4. **Una escritura jamás se paraleliza por broker.** El lote abre los brokers en paralelo
+   pero las tarjetas de un mismo broker van en serie con `TradeRateGate`.
+5. **Las claves viven cifradas y nunca salen.** AES-GCM en `noBackupFilesDir`; `trades.log`
+   registra mensajes, jamás keys, secretos ni firmas.
+6. **Un error de IP no se disfraza de vacío.** `TradeErrors.ipNotAuthorized(broker)` se
+   muestra tal cual: si la key no tiene la IP actual en el whitelist, el usuario lo lee.
+7. **`config.json` nunca se pierde por un fallo a medias.** Escritura en `.tmp` + `Files.move`
+   con `ATOMIC_MOVE`; si falla, queda el archivo anterior y se avisa en la barra.
+
+---
+
+## 4. Flujo de una escritura
+
+```
+UI (TradeScreen)                 →  confirmación (TradeConfirm / TradePending)
+TradeViewModel                   →  TradeSession.controller.open(...)
+TradeController                  →  valida forma, resuelve precio fresco (>5 s = pide ticker)
+TradeBrokerGateway               →  Mexc/Bitunix/BingxTradeClient (firma, POST)
+broker                           →  respuesta o TradeTransportException
+controller                       →  log("OK …") / log("ERR …") + status() o error()/emitAlert()
+TradeSession.refreshAccount()    →  relee posiciones y órdenes del broker
+TradeState                       →  la UI repinta filas y barra
+```
+
+Toda escritura deja línea en `trades.log` (`OK …` / `ERR …`), y el cierre deja además
+`cierre {symbol} {pct}% vol={vol} ({exchange})` **antes** de mandar, igual que el escritorio:
+así un cierre parcial que "no hace nada" se puede rastrear después.
+
+---
+
+## 5. Eventos y barra de estado
+
+Tres eventos, tres destinos (`session/TradeEvents.kt`, `session/TradeState.kt`):
+
+| Evento | Origen | Destino |
+|---|---|---|
+| `TradeEvent.Error` | poller: ticker, posiciones, catálogo, historial | barra de estado, **8 s** y se apaga solo |
+| `TradeEvent.Alert` | escrituras: rechazada, resultado desconocido | `AlertDialog` con "Aceptar", no se apaga solo |
+| `TradeEvent.Notice` | archivo local (operaciones corruptas, cuarentena) | barra con detalle |
+
+Regla de la barra (`ui/TradeBar.kt`, `siguienteErrorDeBarra`): el mismo texto repetido **no**
+reinicia el reloj y, mientras el error está vigente, un `status` normal no lo pisa. Copia
+literal de `qt/ventana.py` (`_drenar` + `_mostrar_estado(..., 8000)`).
+
+Por qué: el ticker de MEXC puede devolver `510 Demasiadas peticiones` en ráfaga y el poller
+reintenta cada ~2,6 s. Sin la ventana de 8 s y el dedupe, la barra queda clavada para siempre
+(es el bug que ya se pagó una vez) o se llena de modales.
+
+Cubierto por `TradeBarTest`.
+
+---
+
+## 6. Los tres brokers (diferencias que importan)
+
+| | MEXC | Bitunix | BingX |
+|---|---|---|---|
+| Símbolo | `BTC_USDT` | `BTCUSDT` | `BTC-USDT` |
+| Tamaño | contratos enteros | `qtyStep` del par | `minQty` del par |
+| Firma | HMAC + `externalOid` de 24 hex (idempotencia) | **todas** las llamadas firmadas (`signedGet`); sin firma responde `code 1`, con firma mala `10007` | HMAC; `POST` **sin** `Content-Type: application/json` |
+| Stops | `stoporder` | dos registros por par | condicionales |
+| Modificar | cancela + espera + reenvía | `modify_order` nativo | cancela + espera + reenvía |
+| Reverse | nativo | cierra con `place_order` + `reduceOnly` (nunca flash close: deja `30016`), espera 4 s y abre la contraria | igual que Bitunix, +1 % de nocional |
+| Ritmo de escrituras | 2/s | 4/s | 2/s |
+| HTTP | `retryOnConnectionFailure(false)` | — | — |
+
+`RITMO_ORDEN` en `TradeRateGate.kt` es la tabla real (MEXC `order/create` aguanta 4 cada 2 s;
+Bitunix `flash_close` 5/s; de BingX no hay dato publicado, se usa 2/s).
+
+Otros detalles que no se tocan sin leer el código:
+
+- El cierre parcial usa `TradeForms.closeVolume(qty, pct, qtyStep)`; el paso viene de la
+  posición (`TradeSession.conPaso`), no de una consulta nueva.
+- Cancelar los stops viejos antes de poner TP/SL nuevos; en Bitunix reintenta 4 × 0,4 s con
+  `5004` y espera 4 s.
+- Una orden TCP lenta no es cancelación: `CancellationException` siempre se re-lanza.
+- **"Respondió OK" no es "cerró".** Cerrar todo vuelve a leer cada broker hasta 4 s
+  (`TradeController.CIERRE_ESPERA_MS`, sondeo cada 400 ms) y avisa
+  `{broker}: sigue abierto {lista}` o `{broker}: no se pudo comprobar el cierre`.
+- El nocional de una fila es `qty * contractSize * entryPrice`. El `contractSize` lo llena la
+  sesión desde el catálogo (`conPaso`): sin él, una posición de MEXC sale **10.000 veces** más
+  grande que en el escritorio. Lo cubre `TradePositionTest`.
+
+---
+
+## 7. Persistencia
+
+Todo en `filesDir/tradedesk/`:
+
+| Archivo | Qué guarda | Notas |
+|---|---|---|
+| `config.json` | Las tarjetas del deck | Escritura atómica; import del PC validado con las mismas reglas |
+| `operaciones.json` | Archivo local de operaciones | Se fusiona con el broker por clave estable (R1–R4) |
+| `operaciones.json.bak` | Copia previa | Se escribe antes de reemplazar; un archivo corrupto va a cuarentena |
+| `trades.log` (+ `.1..3`) | Rastro `OK`/`ERR`/`cierre` | 1 MB por archivo, 3 copias; línea `yyyy-MM-dd HH:mm:ss  mensaje` |
+
+- **`config.json`** es el esquema del escritorio: `{"cards":[{"id","symbol","exchange",
+  "leverage","margin","size_mode"}]}`. El mismo par puede estar en dos brokers: el `id` se
+  desambigua (`BTC_USDT#2`).
+- **Reglas R1–R4 del archivo** (en `TradeArchive.kt`): R1 una lista de órdenes nueva que es
+  subconjunto estricto de la archivada no la borra; R2 una fila cuya lista es subconjunto de
+  otra archivada no se agrega; R3 tras fusionar se descartan las que son subconjunto estricto
+  de otra; R4 las filas viejas sin órdenes usan la heurística `cierre|`/`fifo|`.
+- **Importar del PC** (`menú de la cabecera`): `ACTION_OPEN_DOCUMENT` lee un archivo y la
+  sesión decide qué es — `config.json` (valida compatibilidad y guarda normalizado) u
+  `operaciones.json` (valida y fusiona con R1–R4). Mensajes: `Tarjetas importadas: n`,
+  `Operaciones importadas: n` o `El archivo no es un config.json ni un operaciones.json.`
+- **CSV**: el calendario exporta con `ACTION_CREATE_DOCUMENT`, separador `;` y fila `TOTAL`.
+
+---
+
+## 8. Cadencias y backoff
+
+| Qué | Cada | Dónde |
+|---|---|---|
+| Precio: un par por vuelta, round-robin por broker | 0,7 s | `tickerJob` |
+| Posiciones + órdenes + stops (por broker) | 3 s | `accountJob` |
+| Historial (solo con la pestaña visible) | 15 s | `secondaryJob` |
+| Saldos de los tres brokers | 15 s | `secondaryJob` |
+| Funding por par | 60 s | `secondaryJob` |
+| IP pública | 900 s | `secondaryJob` |
+| Vigilancia en segundo plano | 15 s | `TradeWatchService` |
+| Compuerta de escrituras | MEXC 2/s · Bitunix 4/s · BingX 2/s | `TradeRateGate` |
+| Backoff del poller al fallar | 0,7 → 1,4 → 2,8 → 5 s (tope) | `TradeBackoff` |
+| Precio máximo para enviar | 5 s (`PRECIO_MAX_EDAD_MS`) | `TradePriceCache` |
+
+La sesión es **solo primer plano**: `TradeScreen` la arranca al abrirse y la para al salir
+(`DisposableEffect` + `viewModel.stop()`). El `TradeWatchService` (opcional) es lo único que
+sobrevive, y solo lee.
+
+---
+
+## 9. Tests
+
+Todos en JVM, sin Robolectric. **159 tests de la mesa** (de 325 totales en la suite).
+
+| Clase | Tests | Qué guarda |
+|---|---|---|
+| `domain.TradeCalendarTest` | 19 | Días, semanas, métricas del mes, `curve()` |
+| `domain.archive.TradeArchiveTest` | 14 | R1–R4, backup, cuarentena, archivo corrupto |
+| `data.broker.TradeWritePayloadM3Test` | 12 | Payloads de TP/SL, cancelar, modificar, margen |
+| `domain.TradeTpslTest` | 11 | Plan de TP/SL, cruce, BE long/short, funding |
+| `domain.TradeFormsTest` | 8 | Validación de la tarjeta y volumen de cierre |
+| `domain.TradeOperationsTest` | 8 | Agrupación de operaciones |
+| `controller.TradeDeskControllersTest` | 8 | Stops viejos, SL/TP del lado equivocado, transporte incierto, lote |
+| `data.broker.BitunixTradeClientTest` | 8 | Firmas, ticker como lista suelta, stops |
+| `controller.TradeControllerTest` | 7 | Abrir/cerrar dry y real, resultado incierto |
+| `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
+| `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
+| `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
+| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 5 / 2 | Neto, tamaño, nocional |
+| `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
+| `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
+| `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |
+| `data.broker.TradeSignersTest` | 4 | Firmas idénticas al escritorio |
+| `session.TradePollingTest` | 4 | Backoff y edad del precio |
+| `ui.TradeBarTest` | 4 | 8 s, dedupe del mismo texto, otro texto reinicia |
+| `domain.TradeFormatTest` | 3 | Formatos |
+
+Comandos y conteo real por clase: `docs/DEVELOPMENT.md`.
+
+---
+
+## 10. Verificación en el móvil
+
+La zona lleva **`FLAG_SECURE`**: no hay capturas, el `screencap` sale negro. Todo se verifica
+por el árbol de accesibilidad y por los archivos, no por imagen.
+
+```powershell
+$adb = "C:\Users\JoseV\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+$s   = "<serial de adb devices -l>"
+
+# árbol de la UI (sí funciona con FLAG_SECURE)
+& $adb -s $s shell uiautomator dump /sdcard/ui.xml
+& $adb -s $s shell cat /sdcard/ui.xml > "$env:TEMP\ui.xml"   # luego leer textos y bounds
+
+# archivos de la mesa
+& $adb -s $s shell run-as com.defitracker.app ls -l files/tradedesk
+& $adb -s $s shell run-as com.defitracker.app cat files/tradedesk/config.json
+& $adb -s $s shell run-as com.defitracker.app tail -20 files/tradedesk/trades.log
+```
+
+Recetas útiles:
+
+- **Probar la barra de 8 s** sin tocar el wifi (cortar el wifi corta adb si es inalámbrico):
+  agrega un par que el broker no admita (`ZZZZZ_USDT` en `bitunix`). Produce
+  `precio ZZZZZ_USDT: 20015: this Futures is not allowed to trade.` cada ~2,6 s y el dedupe
+  lo mantiene. Para que pare, quita la tarjeta con `⋮ de la tarjeta` → **`Quitar par`** →
+  `Quitar` (el texto del ítem, no el centro de la fila: caer en "Mover a la derecha" es el
+  error clásico) y la barra se vacía sola en menos de 8 s.
+- **Probar una escritura sin plata**: con DRY-RUN encendido, tamaño `5` y `LONG` en el lote,
+  `ENVIAR TODAS (1)` → confirmar. Debe quedar `DRY-RUN: no se envio nada` +
+  `simulada (no enviada)` y aparecer `OK  DRY-RUN LONG … (no enviado)` en `trades.log`.
+- **Volver a dejar el teléfono limpio**: el deck debe quedar con `BTC_USDT` y `ETH_USDT`, sin
+  tarjetas de prueba; apaga `svc power stayon false` al terminar.
+- **Pantalla trabada / registro de la orden**: `trades.log` es la primera fuente. Si el log
+  no se escribe, la barra lo avisa una sola vez (`No se pudo escribir trades.log: …`).
+
+---
+
+## 11. Historial de fases (M0–M6)
+
+| Fase | Qué entregó | Commit |
+|---|---|---|
+| M0 | Reglas de dominio: formatos, formulario, buscador, neto, ritmo, ids de broker | `04d4860` |
+| M1a–M1b | Claves AES-GCM, `config.json`, IPv4 forzada, UA de navegador; clientes y firmas de los tres brokers | `fad9b9c`, `47b1f9c` |
+| M1c–M1e | Operaciones, calendario, archivo R1–R4, sesión de solo lectura, pantalla Trading Zone con las cuatro pestañas | `6ea84b0`, `487f224`, `cb6a866` |
+| M2 | Abrir/cerrar con confirmación y DRY-RUN, cierre parcial y total, nocional de la fila | `53c88f4` |
+| M3 | Límite, TP/SL, break-even, margen, cancelar, modificar | `53c88f4` |
+| M4 | Lote, reverse, verificación de resultado desconocido | `53c88f4` |
+| M5 | Import de `config.json`/`operaciones.json` y CSV | `53c88f4` |
+| M6 | `TradeWatchService` (foreground, solo lectura) | `53c88f4` |
+| M2 bis + cierre | Curva del mes, barra de 8 s con dedupe, error de orden en modal, `TradeSession` partido, `config.json` atómico, `trades.log` | `feat(tradedesk): dismiss poll errors, month curve, atomic config and trades.log` |
+
+Verificado en el teléfono (22/11, DRY-RUN): `trades.log` escribiendo, la barra vaciándose sola
+al quitar el par malo, el calendario con la curva sin recortes, el lote simulado y los saldos
+de Bitunix/BingX.
+
+Verificado con **dinero real** (22/11): una orden de 5 USDT a 1x, LONG, abierta y cerrada con el
+botón de la fila. El flujo completo quedó probado de punta a punta; las fases M0–M6 están
+cerradas.
+
+---
+
+## 12. Trampas conocidas
+
+- **El saldo `0.00` de MEXC es real**, no un bug: esa cuenta de futuros no tiene USDT. El
+  escritorio da lo mismo con las mismas claves.
+- **`510 Demasiadas peticiones`** es transitorio (arranque en frío, o el escritorio `pythonw`
+  pegando a la misma IP). El backoff real llega a 5 s, aunque el texto diga "espera un
+  segundo": el texto es port literal del escritorio y no se cambia.
+- **El único error de lint es del chart** (`WrongCall` en `chart/PriceCombinedChart.kt`), no
+  de la mesa.
+- **`TradeSession.kt` está a ~582 líneas** (tope del repo ~600): si hay que crecer, saca algo
+  a `TradeSessionJobs.kt` (jobs) o a `TradeEvents.kt` (eventos), o a un archivo nuevo por
+  responsabilidad.
+- **`NoSuchMethodException: TradeViewModel.<init>` al abrir la pestaña** casi siempre es KSP que
+  no generó el factory de Hilt en un build incremental: un build limpio lo resuelve. No es la
+  pantalla.
+- Antes de agregar un broker: `TradeBrokers.ALL`, `TradeRateGate.RITMO_ORDEN`,
+  `TradeSymbols` y `TradeBrokerGateway` son los cuatro puntos que hay que tocar.

@@ -117,6 +117,13 @@ without scrolling; do not grow them back into two-line rows.
   keeps `verticalScroll` only as a font-scale safety net — if the card scrolls again, the
   layout grew, not the screen. `ENVIAR TODAS (n)` lives next to the page dots, so it costs no
   height.
+- **Month curve** (`tradedesk/ui/TradeCalendarTab.kt`, geometry in `tradedesk/domain/TradeCurve.kt`):
+  a `28.dp` full-width `Canvas` inside the "Neto del mes" card, `1.dp`/`4.dp` inner padding.
+  Polyline at `2f` **px** in `AppGreen` when the month closes positive and `AppRed` when it closes
+  negative, area at `lerp(CardBg, color, .16f)`, a `3f` px dot on the last day and a `1f` px
+  `LineDiv` at zero **only** when the month's range crosses zero (otherwise the base is the bottom
+  edge). Under 2 points in the month, or with `Ocultar montos` on, it draws nothing — that is the
+  `set_curva([])` behaviour of the desktop, not a bug. Same px-vs-dp rule as the chart.
 - Shared components live in `presentation/components/OptionPillGrid.kt`:
   `PillOption` (data), `PillGrid` (selectable grid used by the indicator sheet), and
   `SheetSectionTitle`. Sheet layout primitives (grid cells, dividers, chart resize divider) are

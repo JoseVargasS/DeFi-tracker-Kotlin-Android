@@ -4,8 +4,9 @@ Audience: any agent (or human) that needs to build, install, measure or profile 
 app. Read this before adding a temporary probe, running adb, or reporting a
 performance claim.
 
-State: reflects `main` after the multi-broker scanner (2026-11-12, 144 unit tests /
-26 classes green). Read the count from the test results, not from this line.
+State: reflects `main` after the Trading Zone close (2026-11-22, **325 unit tests / 51
+classes** green, 23 classes and 159 tests of them for the trade desk). Read the count from
+the test results, not from this line.
 
 > Rules live in `AGENTS.md`. This document has the recipes.
 
@@ -27,7 +28,9 @@ wrapper cannot run, use Android Studio or an installed Gradle with JDK 17.
 **Always report the real per-class test counts** (read
 `app/build/test-results/testDebugUnitTest/*.xml`), not just "BUILD SUCCESSFUL". The
 suite covers the chart caches, the incremental tail, the key contracts, the alert math,
-the socket parsers, the kline order and the list price merge, plus the pure indicator maths.
+the socket parsers, the kline order and the list price merge, plus the pure indicator maths
+and the trade desk (`com.defitracker.app.tradedesk.*`: domain rules, broker payloads and
+signatures, controllers, `trades.log`, the status-bar rule).
 
 Unit tests run on the JVM **without Robolectric and without `returnDefaultValues`**:
 `Uri`, `Settings` and `Context` throw. Keep decision logic in pure Kotlin if it has to
@@ -55,6 +58,11 @@ adb -s <serial> pull /sdcard/x.png "$env:TEMP\x.png"
 
 Do **not** use `adb exec-out screencap -p > file.png` from PowerShell: it corrupts the
 binary.
+
+Exception: the **`Trading Zone` sets `FLAG_SECURE`**, so its `screencap` is black *by
+design*. Read that screen with `uiautomator dump` (the text tree still works) and its files
+with `adb shell run-as com.defitracker.app cat files/tradedesk/...`. Full recipe:
+`docs/TRADE_DESK.md` §10.
 
 ---
 
@@ -104,8 +112,10 @@ More than one rebuild per minute means the rebuild gate regressed — see
   re-encodes UTF-8 (mojibake in the accents, plus a BOM). Use the editor tools.
 - Keep the file's existing line endings; the repo is mixed CRLF/LF and Git warns about
   it on every diff.
-- Files under `app/src/main/java/com/defitracker/app/presentation/crypto_detail/` must
-  stay under ~600 lines. If a change would cross that, split by responsibility first.
+- Files under `app/src/main/java/com/defitracker/app/presentation/crypto_detail/` and
+  `app/src/main/java/com/defitracker/app/tradedesk/` must stay under ~600 lines. If a change
+  would cross that, split by responsibility first (`TradeSessionJobs.kt` and
+  `TradeEvents.kt` are the recent examples on the trade desk).
 
 ---
 
