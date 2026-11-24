@@ -77,6 +77,7 @@ con claves del usuario.
 | Archivo | Responsabilidad |
 |---|---|
 | `TradeSession.kt` | Ciclo de vida, tarjetas, catálogo, `start()`/`stop()`, refrescos |
+| `TradeSessionMode.kt` | Registro idempotente de propietarios y modos `CHART` / `FULL` |
 | `TradeSessionJobs.kt` | Los jobs: ticker, cuenta, secundario (historial/saldos/funding/IP), catálogo |
 | `TradeEvents.kt` | `log` (trades.log), `emitError` (poller) y `emitAlert` (escritura) |
 | `TradeBusy.kt` | Candado de escrituras: una por fila a la vez y las claves que usa la UI |
@@ -102,6 +103,7 @@ con claves del usuario.
 | `service/TradeWatchService.kt` | M6: foreground `dataSync`, lee posiciones cada 15 s (solo lectura) |
 | `ui/TradeScreen.kt` | Pantalla completa: cabecera, deck, tabs, diálogos y cola de eventos |
 | `ui/TradeViewModel.kt` | Puente con `TradeSession` (Hilt) |
+| `ui/QuickOrderSheet.kt` | Hoja del chart; usa `TradeForms`, `TradeSizing` y la confirmación común de apertura |
 | `ui/TradeHeader.kt` | Saldos, IP, switch DRY-RUN y menú |
 | `ui/TradeDeck.kt` | Pager de tarjetas, puntos y `ENVIAR TODAS` |
 | `ui/TradeCardForm.kt` | La tarjeta (medidas en `docs/DESIGN.md` §4) |
@@ -250,7 +252,7 @@ Todo en `filesDir/tradedesk/`:
 | Posiciones + stops (por broker) | 3 s | `accountJob` |
 | Órdenes abiertas MEXC/Bitunix | 3 s | `accountJob` |
 | Órdenes abiertas BingX | 15 s tras éxito | `accountJob` |
-| Reintento de órdenes BingX fallidas | 30 s, luego duplica hasta 5 min | `accountJob` |
+| Reintento de órdenes BingX fallidas | 30 s, luego duplica hasta 5 min | `TradeOrdersPollGate` |
 | Historial (solo con la pestaña visible) | 15 s | `secondaryJob` |
 | Saldos de los tres brokers | 15 s | `secondaryJob` |
 | Funding por par | 60 s | `secondaryJob` |
@@ -260,19 +262,34 @@ Todo en `filesDir/tradedesk/`:
 | Backoff del poller general al fallar | 0,7 → 1,4 → 2,8 → 5 s (tope) | `TradeBackoff` |
 | Precio máximo para enviar | 5 s (`PRECIO_MAX_EDAD_MS`) | `TradePriceCache` |
 
-Los errores del endpoint de órdenes de BingX no ralentizan la actualización de posiciones ni
-stops. Cada reintento fallido de órdenes amplía solo su propia espera; un éxito restablece
-el intervalo de 15 s.
+El `TradeOrdersPollGate` se comparte entre `accountJob` y los refrescos inmediatos posteriores
+a escrituras. Ningún camino vuelve a llamar a las órdenes abiertas de BingX antes de 15 s tras
+un éxito. Los errores de cualquier endpoint de órdenes no ralentizan posiciones/stops. Cada
+reintento fallido de BingX amplía solo su propia espera; un éxito restablece el intervalo de 15 s.
 
-La sesión es **solo primer plano**: `TradeScreen` la arranca al abrirse y la para al salir
-(`DisposableEffect` + `viewModel.stop()`). El `TradeWatchService` (opcional) es lo único que
-sobrevive, y solo lee.
+La sesión es **solo primer plano**. `TradeScreen` toma un propietario `FULL`; el chart toma uno
+`CHART`. La sesión comparte account/catalog entre ambos y los jobs completos solo viven mientras
+exista un propietario `FULL`. El modo chart, con al menos una key, ejecuta posiciones/stops cada
+3 s y respeta los 15 s de órdenes abiertas BingX; sin keys no ejecuta jobs. Al salir el último
+propietario se cancelan todos. `TradeWatchService` (opcional) es lo único que sobrevive, y solo lee.
+
+El botón `+` abre una hoja local con datos ya cargados; no hace una llamada de red al abrirse.
+Los brokers sin key o sin el par quedan deshabilitados con el motivo visible. Margen × leverage
+se convierte con `TradeForms` y la cantidad visible con `TradeSizing`; el envío de LONG/SHORT
+usa la confirmación común y `TradeSession.openMarket`. Broker, leverage y margen se guardan en
+preferencias locales; DRY-RUN nunca se persiste.
+
+Las posiciones del broker en el chart usan el precio visible para PnL y conservan el ajuste que
+reporta el broker en su mark price. TP/SL se dibujan punteados. Los chips TP/SL proponen un nivel
+inicial a 1% de la entrada; arrastrar solo cambia el preview. Confirmar dentro de 8 s llama
+`TradeSession.applyTpsl`; BE usa `TradeTpsl.breakEvenPrice` y luego `TradeSession.breakEven`.
+Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posiciones reales.
 
 ---
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **159 tests de la mesa** (de 325 totales en la suite).
+Todos en JVM, sin Robolectric. **166 tests de la mesa** (de 345 totales en la suite, última verificación 2026-11-24).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -289,6 +306,8 @@ Todos en JVM, sin Robolectric. **159 tests de la mesa** (de 325 totales en la su
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
 | `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 5 / 2 | Neto, tamaño, nocional |
+| `domain.TradeQuickOrderTest` | 5 | PnL vivo, cantidad/tamaño, símbolos y disponibilidad segura de BE |
+| `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
 | `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |

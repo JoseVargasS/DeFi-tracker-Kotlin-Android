@@ -21,6 +21,7 @@ import com.defitracker.app.tradedesk.domain.model.TradeStop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -113,36 +114,85 @@ class TradeSession @Inject constructor(
     private val available = mutableMapOf<String, Set<String>>()
     internal val lastPositions = mutableMapOf<String, List<TradePosition>>()
     internal val lastOrders = mutableMapOf<String, List<TradeOpenOrder>>()
+    private val ordersPollGate = TradeOrdersPollGate()
 
     internal val prices = TradePriceCache()
     private var scope: CoroutineScope? = null
+    internal val owners = TradeSessionOwners()
+    private val fullOwner = Any()
+    private var accountHandle: Job? = null
+    private var catalogHandle: Job? = null
+    private var ipHandle: Job? = null
+    private var secondaryHandle: Job? = null
+    private val tickerHandles = mutableMapOf<String, Job>()
 
     @Volatile
     internal var historyVisible = false
 
     // ------------------------------------------------------------------ ciclo
     fun start() {
-        synchronized(lock) {
-            if (scope != null) return
-            gateway.reloadKeys()
-            cards.value = configStore.read().cards
-            configStore.status?.let { state.status.value = it }
-            val nuevo = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            scope = nuevo
-            nuevo.launch { catalogJob() }
-            nuevo.launch { ipJob() }
-            nuevo.launch { accountJob() }
-            nuevo.launch { secondaryJob() }
-            TradeBrokers.ALL.forEach { broker -> nuevo.launch { tickerJob(broker) } }
-        }
-        publishCards()
-        // el archivo local se publica al instante, sin esperar la red
-        publishArchive()
+        acquire(fullOwner, TradeSessionMode.FULL)
     }
 
     fun stop() {
-        val actual = synchronized(lock) { scope.also { scope = null } }
-        actual?.cancel()
+        release(fullOwner)
+    }
+
+    /** Mantiene la sesión activa mientras alguna pantalla propietaria la necesita. */
+    fun acquire(owner: Any, mode: TradeSessionMode = TradeSessionMode.FULL) {
+        synchronized(lock) {
+            if (owners.acquire(owner, mode) && scope == null) {
+                gateway.reloadKeys()
+                cards.value = configStore.read().cards
+                configStore.status?.let { state.status.value = it }
+                scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            }
+            reconcileJobsLocked()
+        }
+        publishCards()
+        publishArchive()
+    }
+
+    fun release(owner: Any) {
+        synchronized(lock) {
+            owners.release(owner)
+            if (!owners.hasOwners()) {
+                scope?.cancel()
+                scope = null
+                accountHandle = null
+                catalogHandle = null
+                ipHandle = null
+                secondaryHandle = null
+                tickerHandles.clear()
+            } else {
+                reconcileJobsLocked()
+            }
+        }
+    }
+
+    private fun reconcileJobsLocked() {
+        val alcance = scope ?: return
+        val full = owners.hasFullOwner()
+        val hasKeys = TradeBrokers.ALL.any(gateway::connected)
+        val dataNeeded = full || hasKeys
+        accountHandle = syncJob(accountHandle, dataNeeded, alcance) { accountJob() }
+        catalogHandle = syncJob(catalogHandle, dataNeeded, alcance) { catalogJob() }
+        ipHandle = syncJob(ipHandle, full, alcance) { ipJob() }
+        secondaryHandle = syncJob(secondaryHandle, full, alcance) { secondaryJob() }
+        TradeBrokers.ALL.forEach { broker ->
+            val old = tickerHandles[broker]
+            val next = syncJob(old, full, alcance) { tickerJob(broker) }
+            if (next == null) tickerHandles.remove(broker) else tickerHandles[broker] = next
+        }
+    }
+
+    private fun syncJob(job: Job?, needed: Boolean, alcance: CoroutineScope, block: suspend () -> Unit): Job? {
+        if (!needed) {
+            job?.cancel()
+            return null
+        }
+        if (job?.isActive == true) return job
+        return alcance.launch { block() }
     }
 
     // ----------------------------------------------------------------- tarjetas
@@ -409,15 +459,23 @@ class TradeSession @Inject constructor(
     // orden, una limite sin llenar no abre posicion.
     private suspend fun refreshAccount(exchange: String) {
         val posiciones = safe { gateway.positions(exchange) }
-        val ordenes = safe { gateway.openOrders(exchange) }
+        val ordenes = if (claimOrdersPoll(exchange)) {
+            try { safe { gateway.openOrders(exchange) } }
+            catch (e: CancellationException) { ordersPollGate.abandon(exchange, nowMs()); throw e }
+        } else null
         val stops = safe { gateway.stops(exchange) }
+        if (ordenes != null) recordOrdersPoll(exchange, ordenes.isSuccess)
         synchronized(lock) {
             posiciones.onSuccess {
-                val conNiveles = conStops(exchange, it, stops.getOrDefault(emptyList()))
+                val conNiveles = if (stops.isSuccess) {
+                    conStops(exchange, it, stops.getOrThrow())
+                } else {
+                    conservarStops(it, lastPositions[exchange].orEmpty())
+                }
                 lastPositions[exchange] = conNiveles.map { pos -> conPaso(exchange, pos) }
             }.onFailure { emitError("posiciones $exchange: ${it.message ?: "error"}") }
-            ordenes.onSuccess { lastOrders[exchange] = it }
-                .onFailure { emitError("ordenes $exchange: ${it.message ?: "error"}") }
+            ordenes?.onSuccess { lastOrders[exchange] = it }
+                ?.onFailure { emitError("ordenes $exchange: ${it.message ?: "error"}") }
             state.positions.value = lastPositions.values.flatten()
             state.orders.value = lastOrders.values.flatten()
         }
@@ -427,6 +485,7 @@ class TradeSession @Inject constructor(
     // los trae, Bitunix los parte en dos registros y BingX los lee de las
     // condicionales. Se empareja por positionId cuando lo hay y por par si no.
     // (V) decorate_positions de cada broker
+    @Suppress("UNUSED_PARAMETER")
     internal fun conStops(
         exchange: String,
         posiciones: List<TradePosition>,
@@ -441,6 +500,20 @@ class TradeSession @Inject constructor(
             }
             if (stop == null) posicion else posicion.copy(tp = stop.tp, sl = stop.sl)
         }
+    }
+
+    internal fun conservarStops(
+        posiciones: List<TradePosition>,
+        anteriores: List<TradePosition>
+    ): List<TradePosition> = posiciones.map { posicion ->
+        val anterior = anteriores.firstOrNull {
+            (it.positionId.isNotEmpty() && it.positionId == posicion.positionId) ||
+                (it.exchange == posicion.exchange && TradeSymbols.canonical(it.symbol) == TradeSymbols.canonical(posicion.symbol))
+        }
+        if (anterior == null) posicion else posicion.copy(
+            tp = posicion.tp.takeIf { it > 0.0 } ?: anterior.tp,
+            sl = posicion.sl.takeIf { it > 0.0 } ?: anterior.sl
+        )
     }
 
     // El paso del cierre parcial sale del catalogo del broker: MEXC cierra en
@@ -501,6 +574,14 @@ class TradeSession @Inject constructor(
     // El broker tiene claves guardadas.
     fun connected(exchange: String): Boolean = gateway.connected(exchange)
 
+    fun market(exchange: String, symbol: String): MarketContract? = synchronized(lock) {
+        contracts["$exchange|${TradeSymbols.canonical(symbol)}"]
+    }
+
+    fun isAvailable(exchange: String, symbol: String): Boolean = synchronized(lock) {
+        available[exchange]?.contains(TradeSymbols.canonical(symbol)) == true
+    }
+
     internal fun publishCards() {
         val lista = synchronized(lock) {
             cards.value.map { card ->
@@ -557,6 +638,13 @@ class TradeSession @Inject constructor(
 
     internal fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
+    internal fun claimOrdersPoll(exchange: String, now: Long = nowMs()): Boolean = ordersPollGate.claim(exchange, now)
+
+    internal fun recordOrdersPoll(exchange: String, success: Boolean, now: Long = nowMs()) =
+        ordersPollGate.complete(exchange, success, now)
+
+    internal fun abandonOrdersPoll(exchange: String) = ordersPollGate.abandon(exchange, nowMs())
+
     companion object {
         // 0,7 s entre requests de ticker de un broker
         const val TICKER_SEG = 0.70
@@ -576,6 +664,9 @@ class TradeSession @Inject constructor(
         const val HISTORIAL_PAGINA = 50
         // tope del backoff
         const val MAX_ESPERA_SEG = 5.0
+        const val BINGX_OPEN_ORDERS_POLL_MS = 15_000L
+        const val BINGX_OPEN_ORDERS_RETRY_INITIAL_MS = 30_000L
+        const val BINGX_OPEN_ORDERS_RETRY_MAX_MS = 300_000L
     }
 }
 

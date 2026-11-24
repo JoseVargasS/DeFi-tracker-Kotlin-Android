@@ -69,16 +69,10 @@ internal suspend fun TradeSession.tickerJob(broker: String) {
 
 // cada cuanto se reevalua un broker que no tiene nada que pedir
 private const val SIN_TRABAJO_MS = 3_000L
-private const val BINGX_OPEN_ORDERS_POLL_MS = 15_000L
-private const val BINGX_OPEN_ORDERS_RETRY_INITIAL_MS = 30_000L
-private const val BINGX_OPEN_ORDERS_RETRY_MAX_MS = 300_000L
-
 // Posiciones y stops mantienen su cadencia. BingX limita su endpoint de ordenes,
 // asi que esas consultas van cada 15 s y los errores solo retrasan ese endpoint.
 internal suspend fun TradeSession.accountJob() {
     val backoff = TradeBackoff(TradeSession.POSICIONES_SEG, TradeSession.MAX_ESPERA_SEG)
-    val nextOrdersPollAtMs = mutableMapOf<String, Long>()
-    val bingxOrdersRetryMs = mutableMapOf<String, Long>()
     while (currentCoroutineContext().isActive) {
         val brokers = TradeBrokers.ALL.filter { gateway.connected(it) }
         if (brokers.isNotEmpty()) {
@@ -87,9 +81,12 @@ internal suspend fun TradeSession.accountJob() {
                 brokers.map { broker ->
                     async {
                         val posiciones = safe { gateway.positions(broker) }
-                        val nowMs = System.nanoTime() / 1_000_000L
-                        val ordenes = if (nowMs >= nextOrdersPollAtMs.getOrDefault(broker, 0L)) {
-                            safe { gateway.openOrders(broker) }
+                        val ordenes = if (claimOrdersPoll(broker)) {
+                            try { safe { gateway.openOrders(broker) } }
+                            catch (e: CancellationException) {
+                                abandonOrdersPoll(broker)
+                                throw e
+                            }
                         } else {
                             null
                         }
@@ -108,7 +105,11 @@ internal suspend fun TradeSession.accountJob() {
                     val resPosiciones = res.posiciones
                     val resOrdenes = res.ordenes
                     resPosiciones.onSuccess {
-                        val conNiveles = conStops(broker, it, res.stops.getOrDefault(emptyList()))
+                        val conNiveles = if (res.stops.isSuccess) {
+                            conStops(broker, it, res.stops.getOrThrow())
+                        } else {
+                            conservarStops(it, lastPositions[broker].orEmpty())
+                        }
                         val conPaso = conNiveles.map { posicion -> conPaso(broker, posicion) }
                         lastPositions[broker] = conPaso
                         posiciones += conPaso
@@ -121,27 +122,13 @@ internal suspend fun TradeSession.accountJob() {
                         ordenes += lastOrders[broker].orEmpty()
                     } else {
                         resOrdenes.onSuccess {
+                            recordOrdersPoll(broker, true)
                             lastOrders[broker] = it
                             ordenes += it
-                            val intervalMs = if (broker == TradeBrokers.BINGX) {
-                                BINGX_OPEN_ORDERS_POLL_MS
-                            } else {
-                                (TradeSession.POSICIONES_SEG * 1000).toLong()
-                            }
-                            nextOrdersPollAtMs[broker] = System.nanoTime() / 1_000_000L + intervalMs
-                            bingxOrdersRetryMs.remove(broker)
                         }.onFailure {
+                            recordOrdersPoll(broker, false)
                             emitError("ordenes $broker: ${it.message ?: "error"}")
                             ordenes += lastOrders[broker].orEmpty()
-                            if (broker == TradeBrokers.BINGX) {
-                                val retryMs = bingxOrdersRetryMs[broker]
-                                    ?: BINGX_OPEN_ORDERS_RETRY_INITIAL_MS
-                                nextOrdersPollAtMs[broker] = System.nanoTime() / 1_000_000L + retryMs
-                                bingxOrdersRetryMs[broker] =
-                                    (retryMs * 2).coerceAtMost(BINGX_OPEN_ORDERS_RETRY_MAX_MS)
-                            } else {
-                                fallo = true
-                            }
                         }
                     }
                 }

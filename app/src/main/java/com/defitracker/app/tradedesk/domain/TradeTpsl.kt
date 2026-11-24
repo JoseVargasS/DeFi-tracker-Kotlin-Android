@@ -108,7 +108,7 @@ object TradeTpsl {
         val coste = comision + funding
         val tasa = comision / (coins * entry)
         val paso = 10.0.pow(position.priceScale.coerceAtLeast(0))
-        return if (long) {
+        val result = if (long) {
             val ideal = (entry + coste / coins) / (1 - tasa)
             val be = ceil(ideal * paso) / paso
             BreakEven(be, coins * (be - entry))
@@ -117,6 +117,7 @@ object TradeTpsl {
             val be = floor(ideal * paso) / paso
             BreakEven(be, coins * (entry - be))
         }
+        return result.takeIf { it.price.isFinite() && it.price > 0.0 }
     }
 
     // Precio de marca derivado del PnL: MEXC no lo manda en `open_positions`.

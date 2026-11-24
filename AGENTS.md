@@ -211,6 +211,18 @@ These are the rules; the file map, flows, cadences and verification recipes are 
 - `trades.log` rotates at 1 MB with 3 copies and carries `OK` / `ERR` / `cierre` lines only.
 - The trade desk is **foreground only**: `TradeSession` starts and stops with the screen. The
   optional `TradeWatchService` is **read-only** — it never opens, closes or modifies anything.
+- `TradeSession.acquire(owner, CHART/FULL)` / `release(owner)` share one set of jobs across
+  chart and Trading Zone owners. Chart-only mode starts account + catalog once only when a key
+  exists; it never starts ticker, IP, or secondary jobs. Positions/stops remain on the 3 s
+  account cadence. BingX open orders retain their 15 s cadence and endpoint-specific backoff.
+  All open-order entry points share that gate, including immediate refreshes after writes; an
+  open-order endpoint failure must not slow the positions/stops loop.
+- Broker positions drawn on the chart are separate from local planned `PositionOverlay`s.
+  Quick order uses the existing `TradeSession.openMarket` path and `TradeForms`/`TradeSizing`;
+  TP/SL/BE use `applyTpsl`/`breakEven`. Chart chips/levels are hit-tested before pan, after
+  general `ACTION_DOWN` gesture initialization. A TP/SL drag or chip only stages a preview;
+  the 8 s confirmation bar is the only point that sends the change. It warns that TP/SL/BE
+  reach the broker even when DRY-RUN is on.
 
 ## Critical Zones (do not touch without reading the doc)
 

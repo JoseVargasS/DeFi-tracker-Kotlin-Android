@@ -1,0 +1,49 @@
+package com.defitracker.app.tradedesk.domain
+
+import com.defitracker.app.tradedesk.domain.model.TradePosition
+import com.defitracker.app.tradedesk.domain.model.MarketContract
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TradeQuickOrderTest {
+    private fun position(side: String, contractSize: Double, mark: Double = 100.0, pnl: Double = 0.0) =
+        TradePosition(
+            exchange = "MEXC", symbol = "BTC_USDT", side = side, qty = 10.0,
+            entryPrice = 100.0, markPrice = mark, pnl = pnl, leverage = 10,
+            liqPrice = 0.0, marginMode = "Aislado", tp = 0.0, sl = 0.0,
+            positionId = "1", fee = 0.0, funding = 0.0, margin = 50.0,
+            openedAt = 0L, contractSize = contractSize
+        )
+
+    @Test fun `PnL vivo respeta lado y tamaño del contrato`() {
+        assertEquals(0.01, TradePnl.unrealized(position("LONG", 0.0001), 110.0), 1e-9)
+        assertEquals(-0.01, TradePnl.unrealized(position("SHORT", 0.0001), 110.0), 1e-9)
+        assertEquals(100.0, TradePnl.unrealized(position("LONG", 1.0), 110.0), 1e-9)
+        assertEquals(-100.0, TradePnl.unrealized(position("SHORT", 1.0), 110.0), 1e-9)
+    }
+
+    @Test fun `PnL vivo conserva ajuste del broker`() {
+        assertEquals(102.0, TradePnl.live(position("LONG", 1.0, mark = 110.0, pnl = 2.0), 120.0), 1e-9)
+    }
+
+    @Test fun `formulario rapido calcula margen por apalancamiento`() {
+        val form = TradeForms.cardForm("BTC_USDT", "10", "25", "", "", "Aislado", "Margen", null)!!
+        assertEquals(250.0, form.notional, 0.0)
+        val contract = MarketContract("BTC_USDT", "BTC", "USDT", contractSize = 0.0001, minVol = 1.0, volUnit = 1.0)
+        assertEquals(50.0, TradeSizing.mexcVol(contract, form.notional, 50_000.0), 0.0)
+    }
+
+    @Test fun `conversión de símbolo para cada broker`() {
+        assertEquals("BTC_USDT", TradeSymbols.mexc("BTCUSDT"))
+        assertEquals("BTCUSDT", TradeSymbols.bitunix("BTC_USDT"))
+        assertEquals("BTC-USDT", TradeSymbols.bingx("BTCUSDT"))
+    }
+
+    @Test fun `break even válido o no según los datos de la posición`() {
+        assertNotNull(TradeTpsl.breakEvenPrice(position("LONG", 1.0), true))
+        assertNull(TradeTpsl.breakEvenPrice(position("LONG", 0.0), true))
+        assertNull(TradeTpsl.breakEvenPrice(position("LONG", 1.0).copy(fee = 1_000.0), true))
+    }
+}

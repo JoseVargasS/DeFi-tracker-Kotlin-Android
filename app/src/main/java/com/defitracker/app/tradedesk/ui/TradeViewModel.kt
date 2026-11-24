@@ -5,10 +5,12 @@ import com.defitracker.app.tradedesk.controller.TradeBatchController
 import com.defitracker.app.tradedesk.data.keys.TradeKeyStore
 import com.defitracker.app.tradedesk.data.keys.TradeKeys
 import com.defitracker.app.tradedesk.domain.model.CardForm
+import com.defitracker.app.tradedesk.domain.model.MarketContract
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
 import com.defitracker.app.tradedesk.session.TradeSession
+import com.defitracker.app.tradedesk.session.TradeSessionMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
@@ -29,6 +31,8 @@ class TradeViewModel @Inject constructor(
 
     fun start() = session.start()
     fun stop() = session.stop()
+    fun acquire(owner: Any, mode: TradeSessionMode) = session.acquire(owner, mode)
+    fun release(owner: Any) = session.release(owner)
 
     fun addCard(symbol: String) = session.addCard(symbol)
     fun removeCard(cardId: String) = session.removeCard(cardId)
@@ -39,6 +43,8 @@ class TradeViewModel @Inject constructor(
     fun refreshNow() = session.refreshNow()
     fun keysChanged() = session.keysChanged()
     fun connected(broker: String): Boolean = gateway.connected(broker)
+    fun market(broker: String, symbol: String): MarketContract? = session.market(broker, symbol)
+    fun isAvailable(broker: String, symbol: String): Boolean = session.isAvailable(broker, symbol)
 
     // Escrituras: la UI confirma y el controller decide que se envia.
     fun setDryRun(dry: Boolean) = session.setDryRun(dry)
