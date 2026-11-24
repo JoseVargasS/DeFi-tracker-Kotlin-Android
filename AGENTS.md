@@ -98,6 +98,7 @@ Trade desk file map, flows and cadences: `docs/TRADE_DESK.md` §2–§8.
 - All four ticker sockets are **per-symbol**: they follow the **tracked pairs of that source** and reconnect when that set changes. Binance asks for them in one combined URL (`stream?streams=<sym>@miniTicker/...`), MEXC with one `sub.ticker` message per symbol. A pair that is not tracked has no live price (it falls back to REST), and a source with no tracked pairs does not open a socket at all.
 - BingX's socket sends **gzip binary frames** and closes without a ping: `BingxTickerStream` decompresses with `GZIPInputStream` and pings every 4 s. Do not "simplify" either away.
 - The detail screen takes the live price from that shared socket and falls back to REST when the socket is stale (>15 s without a tick). The price and the in-progress candle still update every 2 s in **every** timeframe; only the taker ratio has a per-timeframe cadence.
+- The chart's 2 s detail tick and its collector of `observeLivePrices()` run only while the detail destination is at least `STARTED`; leaving/minimizing the chart cancels both and any in-flight analysis. Returning resumes them at the existing cadence and keeps the in-memory chart snapshot/cache. This lifecycle gate must not slow visible trading data.
 - `TradingViewClient` is a WebSocket client for the `TV` chart source, with timeframe resolution mapping and a short memo cache.
 - `BinanceFuturesApi` provides unauthenticated taker buy/sell volume. The detail ViewModel aligns it to candle timestamps and exposes it as the optional `C/V Taker` subchart; it is not part of `ChartComputation`.
 - The taker ratio comes from **Binance Futures for every source** (MEXC, Bitunix, BingX included), with the symbol normalized (`BTC_USDT` / `BTC-USDT` → `BTCUSDT`). None of those exchanges publishes taker buy/sell volume in its public API (checked 2026-11-12), so this is the one chart subchart that is not broker-native; the same is true for the Binance spot pairs.
@@ -217,6 +218,7 @@ These are the rules; the file map, flows, cadences and verification recipes are 
   account cadence. BingX open orders retain their 15 s cadence and endpoint-specific backoff.
   All open-order entry points share that gate, including immediate refreshes after writes; an
   open-order endpoint failure must not slow the positions/stops loop.
+- The chart holds its `CHART` owner only while its destination is at least `STARTED`; minimize/navigation away releases it, and returning reacquires it. A Trading Zone `FULL` owner keeps the shared session alive under the existing rules.
 - Broker positions drawn on the chart are separate from local planned `PositionOverlay`s.
   Quick order uses the existing `TradeSession.openMarket` path and `TradeForms`/`TradeSizing`;
   TP/SL/BE use `applyTpsl`/`breakEven`. Chart chips/levels are hit-tested before pan, after

@@ -166,6 +166,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         }
 
     private var refreshJob: Job? = null
+    private var livePricesJob: Job? = null
+    private var chartUpdatesActive = false
     private var chartJob: Job? = null
     // generacion del chart: cada cambio de TF sube el numero y los resultados viejos se descartan
     private var chartGen = 0
@@ -205,8 +207,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             )
         }
         loadDetail()
-        startUpdates()
-        startLivePrices()
         analysisOpen = openAnalysisInitially
         viewModelScope.launch {
             try {
@@ -914,7 +914,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
 
     // socket compartido con la lista: el precio llega sin pegarle al REST
     private fun startLivePrices() {
-        viewModelScope.launch {
+        livePricesJob?.cancel()
+        livePricesJob = viewModelScope.launch {
             try {
                 repository.observeLivePrices()
                     .conflate()
@@ -924,6 +925,24 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {}
+        }
+    }
+
+    /** Mantiene el trabajo de precio y velas activo solo mientras el chart esta visible. */
+    fun setChartUpdatesActive(active: Boolean) {
+        if (chartUpdatesActive == active) return
+        chartUpdatesActive = active
+        if (active) {
+            startLivePrices()
+            startUpdates()
+            if (analysisOpen) refreshAnalysis(force = true)
+        } else {
+            refreshJob?.cancel()
+            refreshJob = null
+            livePricesJob?.cancel()
+            livePricesJob = null
+            analysisJob?.cancel()
+            analysisJob = null
         }
     }
 

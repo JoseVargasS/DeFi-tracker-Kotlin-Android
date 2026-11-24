@@ -272,6 +272,9 @@ La sesión es **solo primer plano**. `TradeScreen` toma un propietario `FULL`; e
 exista un propietario `FULL`. El modo chart, con al menos una key, ejecuta posiciones/stops cada
 3 s y respeta los 15 s de órdenes abiertas BingX; sin keys no ejecuta jobs. Al salir el último
 propietario se cancelan todos. `TradeWatchService` (opcional) es lo único que sobrevive, y solo lee.
+El chart conserva su propietario `CHART` únicamente mientras su destino está al menos en
+`STARTED`: minimizar la app o salir del detalle lo libera; al volver lo adquiere otra vez. Si la
+Trading Zone mantiene un propietario `FULL`, la sesión compartida sigue sus reglas normales.
 
 El botón `+` abre una hoja local con datos ya cargados; no hace una llamada de red al abrirse.
 Los brokers sin key o sin el par quedan deshabilitados con el motivo visible. Margen × leverage

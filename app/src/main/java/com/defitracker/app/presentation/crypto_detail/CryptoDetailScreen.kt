@@ -65,12 +65,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.defitracker.app.presentation.components.PillGrid
 import com.defitracker.app.presentation.components.PillOption
 import com.defitracker.app.presentation.components.SheetSectionTitle
@@ -131,6 +134,20 @@ fun CryptoDetailScreen(
     val prefs = viewModel.prefs.value
     // giro bloqueado en vertical solo aqui: sin recreate no hay parpadeo al rotar
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val lifecycle = lifecycleOwner.lifecycle
+        val syncUpdates = {
+            viewModel.setChartUpdatesActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncUpdates() }
+        lifecycle.addObserver(observer)
+        syncUpdates()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            viewModel.setChartUpdatesActive(false)
+        }
+    }
     DisposableEffect(Unit) {
         val activity = context as? Activity
         val prev = activity?.requestedOrientation
@@ -848,13 +865,31 @@ fun PriceChart(
 ) {
     val tradeViewModel: com.defitracker.app.tradedesk.ui.TradeViewModel = hiltViewModel()
     val tradeOwner = remember(tradeViewModel) { Any() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val showQuickOrder = remember { mutableStateOf(false) }
     val brokerPositions by tradeViewModel.state.positions.collectAsState()
     val pendingBrokerLevel = remember { mutableStateOf<PendingBrokerLevel?>(null) }
     val pendingBrokerLevelReady = remember { mutableStateOf(false) }
-    DisposableEffect(tradeViewModel, tradeOwner) {
-        tradeViewModel.acquire(tradeOwner, com.defitracker.app.tradedesk.session.TradeSessionMode.CHART)
-        onDispose { tradeViewModel.release(tradeOwner) }
+    DisposableEffect(tradeViewModel, tradeOwner, lifecycleOwner) {
+        val lifecycle = lifecycleOwner.lifecycle
+        var acquired = false
+        fun syncOwner() {
+            val shouldAcquire = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            if (shouldAcquire == acquired) return
+            acquired = shouldAcquire
+            if (shouldAcquire) {
+                tradeViewModel.acquire(tradeOwner, com.defitracker.app.tradedesk.session.TradeSessionMode.CHART)
+            } else {
+                tradeViewModel.release(tradeOwner)
+            }
+        }
+        val observer = LifecycleEventObserver { _, _ -> syncOwner() }
+        lifecycle.addObserver(observer)
+        syncOwner()
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (acquired) tradeViewModel.release(tradeOwner)
+        }
     }
     LaunchedEffect(pendingBrokerLevel.value, pendingBrokerLevelReady.value) {
         if (pendingBrokerLevelReady.value && pendingBrokerLevel.value != null) {

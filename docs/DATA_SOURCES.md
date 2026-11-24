@@ -142,6 +142,9 @@ private val sharedLivePrices = buildLivePrices()
   outlive the ViewModel, and a ViewModel scope would tear the shared flow down.
 - `WhileSubscribed(5_000)` closes the sockets 5 s after the last collector leaves, so the
   app does not hold connections in the background.
+- The detail screen collects only while its destination is at least `STARTED`; when no other
+  screen collects, minimizing/leaving the chart therefore closes these sockets after that same
+  5 s grace period. Resuming the chart reuses the shared flow and its replayed last quote.
 - `replay = 1` hands the last map to a new collector right away (no blank first second).
 
 The map is keyed `"$symbol-$source"` (e.g. `"BTCUSDT-Binance"`, `"BTC_USDT-MEXC"`).
@@ -222,6 +225,11 @@ The tick loop (`CryptoDetailViewModel.startUpdates`) still runs every
 `DETAIL_REFRESH_MS = 2s` — **the cadence did not change**, only where the price comes
 from. The 2 s cadence is a **product decision**: the candle and the price must move in
 real time in every timeframe, including 4h and 1d. Do not slow it down per timeframe.
+It runs only while the detail destination is at least `STARTED`; when the app is minimized or
+the user leaves the chart, the tick, live-price collector and in-flight Pulse analysis are
+cancelled. On return they resume without discarding the in-memory chart/indicator snapshots.
+If Pulse is open, its analysis refreshes on return. This lifecycle pause does not add delay
+while the chart is visible.
 
 ### 4.1 The freshness guard (the anti-freeze rule)
 

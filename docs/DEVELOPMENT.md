@@ -4,9 +4,8 @@ Audience: any agent (or human) that needs to build, install, measure or profile 
 app. Read this before adding a temporary probe, running adb, or reporting a
 performance claim.
 
-State: reflects `main` after the Trading Zone close (2026-11-22, **325 unit tests / 51
-classes** green, 23 classes and 159 tests of them for the trade desk). Read the count from
-the test results, not from this line.
+State: reflects the working tree after chart lifecycle pausing (2026-11-24, **345 unit tests /
+55 classes** green). Read the count from the test results, not from this line.
 
 > Rules live in `AGENTS.md`. This document has the recipes.
 
@@ -108,6 +107,17 @@ Battery savings have not been measured; do not report them as a benchmark result
 
 More than one rebuild per minute means the rebuild gate regressed — see
 `docs/CHART_PIPELINE.md` §2.
+
+### 4.3 Confirming the chart pauses in background
+
+Use the same device and open chart for both samples. Let the chart settle, sample the app
+process with `adb shell top -b -n 15 -d 1 | grep com.defitracker.app`, press Home, wait at
+least 8 s for `ON_STOP` and the shared socket's 5 s grace period, then repeat the sample.
+The detail tick, live-price collector and chart's `CHART` trade-session owner must stop while
+the destination is below `STARTED`; the process should idle apart from unrelated work such as
+the separate alert scanner. On return, the chart price/candle must resume at its normal 2 s
+cadence and keep its viewport. Treat these samples as a regression check, not a battery-life
+benchmark.
 
 ---
 
