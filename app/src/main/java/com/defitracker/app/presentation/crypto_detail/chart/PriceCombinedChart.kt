@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import com.defitracker.app.R
 import com.defitracker.app.presentation.crypto_detail.*
+import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.CombinedChart
 import com.github.mikephil.charting.charts.LineChart
@@ -385,6 +386,34 @@ internal class PriceCombinedChart(
     internal val xTagRect = RectF()
     // boton "volver al presente" que reemplaza al tag cuando paneas atras (OKX)
     internal val lastPriceJumpRect = RectF()
+    internal val quickOrderHitRect = RectF()
+    internal val quickOrderCircleRect = RectF()
+    internal val quickOrderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    internal val quickOrderPlusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    internal var quickOrderPressed = false
+    internal var quickOrderTracking = false
+    internal var onQuickOrderTap: (() -> Unit)? = null
+    internal var brokerPositions: List<TradePosition> = emptyList()
+    internal var brokerLivePrice: Double = 0.0
+    internal var brokerPreview: PendingBrokerLevel? = null
+    internal val brokerOverlayHits = mutableListOf<BrokerOverlayHit>()
+    internal var onBrokerLevelCommit: ((TradePosition, String, Double) -> Unit)? = null
+    internal var onBrokerLevelDrag: ((TradePosition, String, Double) -> Unit)? = null
+    internal var brokerEntryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.25f }
+    internal var brokerLevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1.5f
+        pathEffect = DashPathEffect(floatArrayOf(7f, 5f), 0f)
+    }
+    internal var brokerChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    internal var brokerLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = GraphicsColor.WHITE
+        textSize = 10f * context.resources.displayMetrics.density
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+    }
     internal val lastPriceJumpBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GraphicsColor.argb(190, 255, 255, 255)
         strokeWidth = 1.4f

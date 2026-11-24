@@ -186,6 +186,10 @@ without scrolling; do not grow them back into two-line rows.
   nature; the eye toggle ("Ocultar dibujos") is the supported way to get a clean chart.
 - Mitigated SMC zones are intentionally **not** drawn (user requirement), so a filled zone
   disappears instead of fading out.
+- The live-price tag may have a 28 dp blue `+` affordance beside it, with a 48 dp touch target.
+  It is hidden while a chart drawing/measurement tool is active. Broker position levels use
+  green/red chart tokens and compact right-edge TP/SL/BE chips; they must not intercept gestures
+  in Measure/FIBO/DRAW/LONG/SHORT modes or merge with local planned-position drawings.
 
 ---
 

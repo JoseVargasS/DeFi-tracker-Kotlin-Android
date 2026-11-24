@@ -348,6 +348,16 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   the pair changes or the TF changes. `measureContextKey` (`chart/MeasureContext.kt`) is
   that contract; clearing it on every `viewportKey()` change makes the drawing vanish on
   every candle close. Do not "simplify" it by keying on `viewportKey()`.
+- **Broker position overlays and quick-order button** are exchange data/actions, distinct from
+  saved local `PositionOverlay`s. The `+` hit target is checked only in `DrawingTool.NONE`;
+  `ACTION_DOWN` initializes pan/zoom state first. Broker TP/SL/BE chips and level drags are
+  hit-tested before pan and call only `TradeSession` through `TradeViewModel`. Dragging stages
+  a preview; the 8 s confirmation bar is required before any risk write and warns that these
+  writes reach the broker even in DRY-RUN.
+- **Chart ownership of `TradeSession`** uses a unique owner token in `DisposableEffect` and
+  `CHART` mode. Account/catalog jobs are shared with Trading Zone, and no chart jobs start
+  without a broker key. Positions/stops keep the 3 s cadence; BingX open orders retain their
+  protected 15 s cadence/backoff. Do not create chart-specific sockets.
 
 ---
 
@@ -395,6 +405,9 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | File | Owns |
 |---|---|
 | `chart/PriceChartMainRenderer.kt` | base price drawing, extrema labels, price/crosshair tags, MA timeframe tags, the draw dispatcher. |
+| `chart/QuickOrderButton.kt` | canvas-drawn + button and its tool-aware hit region beside the live-price tag. |
+| `chart/BrokerPositionOverlayRenderer.kt` | broker PnL/entry/TP/SL lines, chips, and hit regions; separate from planned positions. |
+| `chart/BrokerPositionConfirmBar.kt` | confirmation/cancel UI for staged TP/SL/BE changes (8 s timeout). |
 | `chart/SmcOverlayRenderer.kt` | SMC zones, tags, liquidity/equilibrium labels, ratio formatting. |
 | `chart/VolumeOverlayRenderer.kt` | normal volume, taker volume, volume-profile overlays. |
 | `chart/RangeSelectionRenderer.kt` | measurement rendering and hit testing. |
@@ -439,6 +452,7 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | `sheets/DrawTextDialog.kt` | text annotation dialog for the drawing tools. |
 | `sheets/FibLevelsSheet.kt` | Fibonacci level/colour/width configuration. |
 | `sheets/PositionConfigSheet.kt` | floating position bar, leverage, position form. |
+| `tradedesk/ui/QuickOrderSheet.kt` | compact chart order sheet, broker availability, remembered fields, shared order confirmation. |
 | `sheets/AnalysisSheet.kt` | Pulse analysis sheet. |
 | `sheets/SheetPrimitives.kt` | shared sheet primitives. |
 | `sheets/WideColorPicker.kt` | shared HSV/hex colour picker. |

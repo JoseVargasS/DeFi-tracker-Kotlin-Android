@@ -356,6 +356,8 @@ internal fun PriceCombinedChart.drawPriceChart(canvas: Canvas) {
     }
     drawPinnedYLabels(canvas, entries)
     drawLastPriceTag(canvas, entries)
+    drawBrokerPositions(canvas)
+    drawQuickOrderButton(canvas)
 
     // --- Draw Crosshair Lines Manually (Exact Y, X libre estilo OKX) ---
     val h = highlighted?.getOrNull(0)

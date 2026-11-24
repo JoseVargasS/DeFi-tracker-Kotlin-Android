@@ -846,6 +846,24 @@ fun PriceChart(
     crossX: MutableFloatState = mutableFloatStateOf(-1f),
     onPositioned: () -> Unit = {}
 ) {
+    val tradeViewModel: com.defitracker.app.tradedesk.ui.TradeViewModel = hiltViewModel()
+    val tradeOwner = remember(tradeViewModel) { Any() }
+    val showQuickOrder = remember { mutableStateOf(false) }
+    val brokerPositions by tradeViewModel.state.positions.collectAsState()
+    val pendingBrokerLevel = remember { mutableStateOf<PendingBrokerLevel?>(null) }
+    val pendingBrokerLevelReady = remember { mutableStateOf(false) }
+    DisposableEffect(tradeViewModel, tradeOwner) {
+        tradeViewModel.acquire(tradeOwner, com.defitracker.app.tradedesk.session.TradeSessionMode.CHART)
+        onDispose { tradeViewModel.release(tradeOwner) }
+    }
+    LaunchedEffect(pendingBrokerLevel.value, pendingBrokerLevelReady.value) {
+        if (pendingBrokerLevelReady.value && pendingBrokerLevel.value != null) {
+            kotlinx.coroutines.delay(8_000L)
+            pendingBrokerLevel.value = null
+            pendingBrokerLevelReady.value = false
+            (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() }
+        }
+    }
     val stateRef = remember { mutableStateOf(state) }
     // onDraw del chart es closure de fabrica, lee prefs via ref o queda stale
     val prefsRef = remember { mutableStateOf(prefs) }
@@ -1015,6 +1033,12 @@ fun PriceChart(
                 onNeedOlder = { viewModel.loadOlderHistory() }
 
                 priceChartRef.value = this
+                onQuickOrderTap = { showQuickOrder.value = true }
+                onBrokerLevelCommit = { position, kind, price ->
+                    pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
+                    pendingBrokerLevelReady.value = true
+                    brokerPreview = PendingBrokerLevel(position, kind, price)
+                }
                 // al completar el trazo se sale del modo colocacion solo
                 onFibLive = { id, next ->
                     viewModel.setFibLive(id, next)
@@ -1108,6 +1132,18 @@ fun PriceChart(
             }
         },
         update = { chart ->
+            chart.onQuickOrderTap = { showQuickOrder.value = true }
+            chart.brokerPositions = brokerPositions.filter { com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(it.symbol) == com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(state.symbol) }
+            chart.brokerLivePrice = state.detail?.price?.toDoubleOrNull() ?: state.candles.lastOrNull()?.close ?: 0.0
+            chart.onBrokerLevelCommit = { position, kind, price ->
+                pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
+                pendingBrokerLevelReady.value = true
+                chart.brokerPreview = PendingBrokerLevel(position, kind, price)
+            }
+            chart.onBrokerLevelDrag = { position, kind, price ->
+                pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
+                chart.brokerPreview = PendingBrokerLevel(position, kind, price)
+            }
             chart.updateState(
                 state = state,
                 prefs = prefs,
@@ -1932,6 +1968,34 @@ fun PriceChart(
         }
 
         // sheet de analisis del momento
+        if (pendingBrokerLevelReady.value) {
+            pendingBrokerLevel.value?.let { pending ->
+                BrokerPositionConfirmBar(
+                    pending = pending,
+                    onCancel = { pendingBrokerLevel.value = null; pendingBrokerLevelReady.value = false; (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() } },
+                    onConfirm = {
+                        if (pending.kind == "BE") tradeViewModel.breakEven(pending.position)
+                        else {
+                            val tp = if (pending.kind == "TP") pending.price else pending.position.tp.takeIf { it > 0.0 }
+                            val sl = if (pending.kind == "SL") pending.price else pending.position.sl.takeIf { it > 0.0 }
+                            tradeViewModel.applyTpsl(pending.position, tp, sl)
+                        }
+                        pendingBrokerLevel.value = null
+                        pendingBrokerLevelReady.value = false
+                        (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp)
+                )
+            }
+        }
+        if (showQuickOrder.value) {
+            com.defitracker.app.tradedesk.ui.QuickOrderSheet(
+                symbol = state.symbol,
+                price = state.detail?.price?.toDoubleOrNull() ?: state.candles.lastOrNull()?.close ?: 0.0,
+                viewModel = tradeViewModel,
+                onDismiss = { showQuickOrder.value = false }
+            )
+        }
         if (showAnalysis.value) {
             ModalBottomSheet(
                 onDismissRequest = {

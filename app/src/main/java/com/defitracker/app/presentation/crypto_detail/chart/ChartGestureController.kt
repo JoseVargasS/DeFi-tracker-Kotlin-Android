@@ -5,6 +5,7 @@ import kotlin.math.*
 import android.view.MotionEvent
 import com.defitracker.app.presentation.crypto_detail.*
 import com.github.mikephil.charting.components.YAxis
+import com.defitracker.app.tradedesk.domain.TradeTpsl
 
 internal enum class ChartTouchMode {
     UNDECIDED,
@@ -16,6 +17,10 @@ internal enum class ChartTouchMode {
 internal class ChartGestureController(
     private val chart: PriceCombinedChart
 ) {
+    private var brokerDrag: BrokerOverlayHit? = null
+    private var brokerChipHit: BrokerOverlayHit? = null
+    private var brokerDragPrice = 0.0
+
     fun onTouchEvent(event: MotionEvent?): Boolean = with(chart) {
         if (event == null) return false
 
@@ -28,6 +33,78 @@ internal class ChartGestureController(
             zoomPivotY = matrixPivotY(event.y)
             touchMode = ChartTouchMode.UNDECIDED
             gestureMoved = false
+        }
+
+        if (quickOrderTracking) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (abs(event.x - downX) > 12f || abs(event.y - downY) > 12f) quickOrderPressed = false
+                MotionEvent.ACTION_UP -> {
+                    val fire = quickOrderPressed && quickOrderHit(event.x, event.y) && quickOrderIsAvailable()
+                    quickOrderPressed = false
+                    quickOrderTracking = false
+                    if (fire) onQuickOrderTap?.invoke()
+                    performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> { quickOrderPressed = false; quickOrderTracking = false }
+            }
+            return true
+        }
+
+        if (brokerChipHit != null) {
+            val hit = brokerChipHit!!
+            if (event.actionMasked == MotionEvent.ACTION_UP && hit.rect.contains(event.x, event.y)) {
+                if (hit.kind == "BE") {
+                    TradeTpsl.breakEvenPrice(hit.position, hit.position.side == "LONG")?.let {
+                        onBrokerLevelCommit?.invoke(hit.position, "BE", it.price)
+                    }
+                } else {
+                    val favorable = if (hit.position.side == "LONG") 1.0 else -1.0
+                    val direction = if (hit.kind == "TP") favorable else -favorable
+                    onBrokerLevelCommit?.invoke(hit.position, hit.kind, hit.position.entryPrice * (1.0 + direction * 0.01))
+                }
+            }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) brokerChipHit = null
+            return true
+        }
+
+        if (brokerDrag != null) {
+            val drag = brokerDrag!!
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    brokerDragPrice = getTransformer(YAxis.AxisDependency.LEFT)
+                        .getValuesByTouchPoint(event.x, event.y).y.toDouble()
+                    onBrokerLevelDrag?.invoke(drag.position, drag.kind, brokerDragPrice)
+                    invalidate()
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (brokerDragPrice > 0.0) onBrokerLevelCommit?.invoke(drag.position, drag.kind, brokerDragPrice)
+                    brokerDrag = null
+                    performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> brokerDrag = null
+            }
+            return true
+        }
+
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && quickOrderIsAvailable() && quickOrderHit(event.x, event.y)) {
+            quickOrderPressed = true
+            quickOrderTracking = true
+            parent.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && toolRef.value == DrawingTool.NONE) {
+            val hit = brokerOverlayHit(event.x, event.y)
+            if (hit != null) {
+                parent.requestDisallowInterceptTouchEvent(true)
+                if (hit.isChip) {
+                    brokerChipHit = hit
+                } else {
+                    brokerDrag = hit
+                    brokerDragPrice = hit.level
+                }
+                return true
+            }
         }
         
         // fibo primero en cualquier modo (menos Medir); vacio = sigue al flujo normal
