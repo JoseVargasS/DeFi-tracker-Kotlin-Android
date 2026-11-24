@@ -4,8 +4,8 @@ Audience: any agent (or human) touching the price chart. Read this before editin
 `CryptoDetailScreen.kt` (the `PriceChart` block), `chart/*`, `IndicatorTail.kt`,
 `ClosedCandleCache.kt`, `MarketChart` wiring or the chart-related parts of the ViewModel.
 
-State: reflects `main` after the multi-broker scanner (2026-11-12, 144 unit tests /
-26 classes green). Read the count from the test results, not from this line.
+State: chart snapshot and incremental Taker behavior verified against the working tree on
+2026-11-23. Read current test counts from the test results, not from this line.
 
 > Rules live in `AGENTS.md`. This document explains them: why each one exists, the
 > measurements behind it, and how to verify it. If the two disagree, `AGENTS.md` wins.
@@ -18,13 +18,20 @@ State: reflects `main` after the multi-broker scanner (2026-11-12, 144 unit test
 loadChartData() / syncTail() / tick loop (2 s, DETAIL_REFRESH_MS)
         -> CryptoDetailState                      (main thread, ViewModel)
         -> List<CandleData>.toChartComputation(...)   [Dispatchers.Default]
-              fast path: IndicatorTail  -> only index n-1 recalculated
+              fast path: IndicatorTail  -> series tails update; RSI divergences re-evaluated
               full path: everything      -> buildIndicatorTailState() cached
         -> ChartComputation
         -> PriceChart (CryptoDetailScreen `update` block)
               decides: rebuild dataset  OR  patch last point in place
         -> PriceCombinedChart.onDraw + chart/*Renderer
 ```
+
+On a timeframe switch, a matching `chartSnapshots` entry first restores the stored
+`ChartComputation` and related chart state; the normal `loadChartData` refresh then runs.
+That warm render does not save or restore a viewport. The existing timeframe, gesture and
+dataset rules below remain the source of truth. When enabled, RSI divergences are recalculated
+against the candle window; the other listed series reuse their cached prefix and update the
+final point.
 
 The tick loop's **price** comes from the shared WebSocket (the live candle's close/high/low
 and the volume bar); the REST only refreshes the 24h high/low/percent every 30 s and takes
@@ -152,7 +159,32 @@ Rules:
 
 ## 4. Incremental indicators (the "point 6" work)
 
-Two independent caches. Both are keyed by content, never by `isLoading` or timing.
+Three cache layers. They are keyed by content/configuration, never by `isLoading` alone.
+
+### 4.0 Per-timeframe chart snapshots
+
+`CryptoDetailViewModel` keeps the three most recently used `(source, symbol, TF, prefs)`
+snapshots in memory. A TF switch restores its candles, computed series, taker bars and
+history-exhausted state immediately, then refreshes the exchange data. The cache exists only
+for the lifetime of this ViewModel; it is lost when the ViewModel is cleared/recreated or
+the process dies.
+The snapshot is a data/calculation warm start: it does not save a viewport or change the
+existing first-mount, timeframe-switch, pan, zoom, highlight or gesture behavior. The normal
+candle refresh path still runs after restore; this cache does not promise to skip the main
+chart's network/repository refresh.
+
+When a tail seed exists, refreshed candles have the same closed history and required extra-TF
+candles match, the snapshot's `IndicatorTailState` is rebased to the current
+`closedCandleVersion`. BB, RSI, RSI-MA, StochRSI, MACD and chart-TF MA series reuse their
+cached prefixes and update their live point. When enabled, RSI divergences are still
+recalculated against the candle window: they depend on the live candle and are intentionally
+not tail-cached (§4.6). A changed closed candle, history window, indicator preference or extra-TF input, or
+missing tail seed, falls back to the full indicator computation. Force refresh bypasses the
+warm restore. Keep the LRU bounded: a full `ChartComputation` retains several aligned series
+for each candle.
+
+These snapshots do not replace the `IndicatorTail` or `ClosedCandleCache` contracts below;
+they provide a reusable base for TF switches while those caches continue to serve tick updates.
 
 ### 4.1 `ClosedCandleCache<T>` (`ClosedCandleCache.kt`)
 
@@ -354,7 +386,7 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | File | Owns |
 |---|---|
 | `CryptoDetailScreen.kt` | Compose entry point, `PriceChart` AndroidView wiring, toolbar/sheet state, dataset rebuild gate. Legacy size (~2,090 lines): **do not add new chart code here**, create a focused file. |
-| `CryptoDetailViewModel.kt` | detail state, source-specific loads, tail synchronization, off-main chart computation, indicator toggles, Pulse refresh, taker alignment, CRUD for fibs / drawings / positions / alerts. |
+| `CryptoDetailViewModel.kt` | detail state, source-specific loads, three-entry per-timeframe chart snapshot LRU, tail synchronization, off-main chart computation, indicator toggles, Pulse refresh, taker alignment, CRUD for fibs / drawings / positions / alerts. |
 | `chart/PriceCombinedChart.kt` | the `CombinedChart` subclass, shared paints, the `updateState(...)` boundary, callbacks. |
 | `chart/MeasureContext.kt` | `measureContextKey`: what invalidates the measure tool. |
 

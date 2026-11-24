@@ -143,7 +143,8 @@ Why each of these exists, and how to verify it: `docs/CHART_PIPELINE.md` §2–�
 
 ## Incremental indicator caches
 
-- Two layers: `ClosedCandleCache<T>` (single value, today the SMC) and `IndicatorTail` (series tails for BB / RSI / RSI-MA / StochRSI / MACD / chart-TF MAs).
+- Indicator calculation caches have two layers: `ClosedCandleCache<T>` (single value, today the SMC) and `IndicatorTail` (series tails for BB / RSI / RSI-MA / StochRSI / MACD / chart-TF MAs).
+- `CryptoDetailViewModel` also keeps at most three in-memory chart snapshots keyed by source, symbol, interval and indicator preferences. They warm-start a timeframe, then the existing candle refresh still runs. Reuse the cached indicator tail only when closed candles and extra-timeframe inputs match; otherwise calculate the full result. Snapshots do not persist or store the viewport, and must not change chart appearance, gestures or viewport rules (`docs/CHART_PIPELINE.md` §4.0).
 - `closedCandleVersion` must be bumped in `updatePrefs`, `loadChartData`, `syncTail` and `refreshExtraMas` (only when extra-TF candles actually changed). The version travels with the candle snapshot (`closedVersion` parameter), so a `syncTail` landing mid-computation cannot store an old result under a new key.
 - `indicatorTailKey` excludes the live candle (its price is what the tail recomputes) and includes the time of candle `n-2` (other-TF MAs align by time). `IndicatorTailKeyTest` is the contract; do not change the format without updating it.
 - Never cache RSI divergences: the `n-6` fractal pivot is confirmed with a window that includes the live candle. `RsiDivLiveCandleTest` proves it (8 of 1600 random cases change).
@@ -219,6 +220,7 @@ These are the rules; the file map, flows, cadences and verification recipes are 
 | `viewportKey()` | rebuild trigger; already regressed once into a frozen chart | `docs/CHART_PIPELINE.md` §2 |
 | `updateLastCandleInPlace` / `updateLastMAInPlace` | index arithmetic on live datasets; produced spikes when unguarded | `docs/CHART_PIPELINE.md` §2 |
 | `IndicatorTail` key + state | a false cache hit shows a stuck indicator until the candle closes | `docs/CHART_PIPELINE.md` §4 |
+| `chartSnapshots` / `restoreTakerCache` | a stale or misaligned warm restore can show the wrong series; keep content checks and leave viewport/gesture behavior to the chart contracts | `docs/CHART_PIPELINE.md` §4.0 |
 | `ClosedCandleCache` invalidation points | stale SMC / stale indicators | `docs/CHART_PIPELINE.md` §4.4 |
 | `SmcOverlayRenderer` mitigated zones | must stay hidden (explicit user requirement); no level is clamped to the pane edge | `docs/CHART_PIPELINE.md` §7 |
 | `applySyncAndInitialZoom` / `alignViewportXWith` | `post { }` ordering and offsets-vs-margins | `docs/CHART_PIPELINE.md` §3 |
@@ -258,7 +260,7 @@ Tokens, hand-tuned chart values and known visual debt: `docs/DESIGN.md`.
 - Avoid network loops faster than needed.
 - Use cached/remembered derived UI state in Compose when grouping/filtering large lists.
 - Avoid excessive background/service updates.
-- Chart indicators must stay incremental: the 2 s tick should only move the last point (plus the cached SMC). A full `toChartComputation` per tick is the regression this project already paid for.
+- Chart indicator series must stay incremental: the 2 s tick should only move the last point (plus the cached SMC). Enabled RSI divergences are the intentional exception because they depend on the live candle and are re-evaluated across the candle window; do not expand that into a full `toChartComputation` per tick.
 - The live-price sockets are shared state: cap the **visual** publish rate in the ViewModel (do not re-emit with `sample()`), and never open a second socket per exchange for the same data.
 
 ## Database Notes

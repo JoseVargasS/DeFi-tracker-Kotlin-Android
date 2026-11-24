@@ -364,7 +364,9 @@ catalog. Never add a second timeframe list.
 
 ## 6. Taker buy/sell volume
 
-`BinanceFuturesApi.getKlines(symbol, interval, limit)` hits `fapi/v1/klines`.
+`BinanceFuturesApi.getKlines(symbol, interval, limit, startTime?)` hits
+`fapi/v1/klines`. `startTime` is an optional Binance open-time cursor in milliseconds
+([official USDⓈ-M Futures Kline docs](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/market-data/rest-api/Kline-Candlestick-Data)).
 
 **It used to be `futures/data/takerlongshortRatio`.** That endpoint only publishes
 *closed* buckets, so the in-progress candle never appeared in the C/V Taker subchart —
@@ -373,8 +375,9 @@ candle, so index 5 is the volume and index 9 is the taker **buy base** volume of
 (in-progress) candle; `sell = volume - buy`.
 
 The subchart is aligned to candle **open time** (ms), not to list position: the tail
-sync shifts the list, the timestamps do not. `takerCache` is keyed by candle time and
-is cleared when symbol or interval changes.
+sync shifts the list, the timestamps do not. `takerCache` is keyed by candle time. When
+switching back to a cached chart TF, its taker bars are restored from the chart snapshot;
+otherwise the cache is cleared when the symbol or interval changes.
 
 **Cadence** (`Timeframes.takerRefreshMs`):
 
@@ -389,8 +392,26 @@ The bar grows **locally** on every tick (the 24h volume delta); the network call
 corrects the buy/sell split. That is why the cadence can be slow without the bar
 freezing.
 
+The initial chart load without a Taker snapshot and turning the Taker panel on request up
+to 500 bars. A return to a cached TF with Taker bars queries incrementally from the newest
+cached candle open time, normally with a 10-row limit; a normal poll therefore usually
+returns only the current bar. If fewer than ten buckets were missed, the intervening bars
+are merged into the cache. After a longer pause, the request asks for the latest 500 bars
+without the old cursor, so it cannot get stranded at the beginning of a large gap. Returning
+to a cached TF with Taker bars therefore avoids downloading the 500-bar history again in
+the normal case.
+
+This reduces response size and repeated Taker history downloads; it does **not** reduce
+the configured poll frequency or the number of periodic Taker polls. The chart snapshot
+also does not bypass the regular candle refresh path. No battery measurement has been
+recorded, so the expected savings come from transferring and recalculating less data rather
+than a measured battery result.
+
 MEXC, Bitunix and BingX pairs are mapped to Binance by removing `_` and `-` (the taker
-data is always Binance futures, weight 0, no auth). `TV` has no taker data.
+data is always Binance Futures and needs no API key). The endpoint's request weight depends
+on `limit`: weight 1 below 100 rows, 2 from 100 to 499, and 5 at 500 rows. So the normal
+incremental correction costs weight 1 instead of the weight 5 initial/history request.
+`TV` has no taker data.
 
 That means a Bitunix `AVAXUSDT` and a BingX `AVAX-USDT` both read Binance's `AVAXUSDT`
 taker series: the same underlying market, so the subchart stays meaningful without a

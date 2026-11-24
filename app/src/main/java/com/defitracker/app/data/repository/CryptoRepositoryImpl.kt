@@ -451,7 +451,8 @@ class CryptoRepositoryImpl @Inject constructor(
         symbol: String,
         interval: String,
         source: String,
-        limit: Int = 500
+        limit: Int = 500,
+        sinceTimeMs: Long = 0L
     ): List<TakerVolume> {
         if (interval.trim() !in TAKER_NATIVE_INTERVALS) return emptyList()
         if (source == Brokers.TV) return emptyList()
@@ -461,7 +462,8 @@ class CryptoRepositoryImpl @Inject constructor(
             binanceFuturesApi.getKlines(
                 symbol = binSymbol,
                 interval = interval.trim(),
-                limit = limit.coerceIn(2, 500)
+                limit = limit.coerceIn(2, 500),
+                startTimeMs = sinceTimeMs.takeIf { it > 0L }
             ).mapNotNull { row ->
                 val time = row.getOrNull(0).toDoubleValue().toLong()
                 if (time <= 0L) return@mapNotNull null

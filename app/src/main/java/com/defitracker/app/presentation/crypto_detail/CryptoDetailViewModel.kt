@@ -278,8 +278,22 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         if (!_prefs.value.takerVisible) return
         lastTakerSyncAt = System.currentTimeMillis()
         val interval = _state.value.selectedInterval
+        val cacheKey = "$symbol-$interval"
+        val hasMatchingCache = takerCacheKey == cacheKey && takerCache.isNotEmpty()
+        val sinceTimeMs = if (limit <= 10 && hasMatchingCache) {
+            takerCache.keys.maxOrNull() ?: 0L
+        } else {
+            0L
+        }
+        val intervalMs = candleDurationMs(interval)
+        val missedMoreThanTail = sinceTimeMs > 0L && intervalMs > 0L &&
+            System.currentTimeMillis() - sinceTimeMs >= intervalMs * limit.coerceAtLeast(1)
+        val requestLimit = if (missedMoreThanTail) 500 else limit
+        // Tras una pausa larga, pide las últimas barras, no las primeras desde un
+        // cursor antiguo (que podría quedar fuera del límite de 500 filas).
+        val requestSinceTimeMs = sinceTimeMs.takeUnless { missedMoreThanTail } ?: 0L
         val rows = try {
-            repository.getTakerVolumes(symbol, interval, source, limit)
+            repository.getTakerVolumes(symbol, interval, source, requestLimit, requestSinceTimeMs)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -289,9 +303,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         val candles = _state.value.candles
         if (candles.isEmpty()) return
         // lo ya traido se recuerda por hora de vela, no por posicion: la lista se corre
-        if (takerCacheKey != "$symbol-$interval") {
+        if (takerCacheKey != cacheKey) {
             takerCache.clear()
-            takerCacheKey = "$symbol-$interval"
+            takerCacheKey = cacheKey
         }
         rows.forEach { takerCache[it.timeMs] = it.buy to it.sell }
         if (takerCache.isEmpty()) return
@@ -304,6 +318,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         }
         if (buy.isNotEmpty() && _state.value.selectedInterval == interval) {
             _state.value = _state.value.copy(takerBuy = buy, takerSell = sell)
+            rememberTakerSnapshot(interval, buy, sell)
         }
     }
     fun toggleRsiDiv() {
@@ -362,6 +377,12 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private val extraTfCandles = mutableMapOf<String, List<CandleData>>()
     // velas de TFs superiores para confluencia FVG real (mismo exchange que el chart)
     private val extraSmcCandles = mutableMapOf<String, List<CandleData>>()
+    // Ultimos charts calculados por TF. Es acotado porque cada entrada conserva varias
+    // series de hasta MAX_HISTORY_CANDLES; las preferencias forman parte de la clave.
+    private val chartSnapshots = object : LinkedHashMap<String, CachedChartSnapshot>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedChartSnapshot>?): Boolean =
+            size > CHART_SNAPSHOT_LIMIT
+    }
     // SMC: sólo depende de velas cerradas, así que el tick de 2s reusa el resultado
     private val smcCache = ClosedCandleCache<SmcData>()
     // series de BB/RSI/Stoch/MACD/MAs: la historia se reusa y el tick sólo mueve el último punto
@@ -369,6 +390,66 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     // sube cuando las velas cerradas pueden haber cambiado (carga, cola, prefs, TF)
     @Volatile
     private var closedCandleVersion = 0
+
+    private data class CachedChartSnapshot(
+        val computation: ChartComputation,
+        val indicatorState: IndicatorTailState?,
+        val extras: Map<String, List<CandleData>>,
+        val smcExtras: Map<String, List<CandleData>>,
+        val historyExhausted: Boolean,
+        val takerBuy: List<Pair<Long, Double>>,
+        val takerSell: List<Pair<Long, Double>>
+    )
+
+    private fun chartSnapshotKey(interval: String, prefs: IndicatorPrefs = _prefs.value): String =
+        "$source:$symbol:$interval:${prefs.prefsKey()}"
+
+    @Synchronized
+    private fun cachedChartSnapshot(interval: String, prefs: IndicatorPrefs): CachedChartSnapshot? =
+        chartSnapshots[chartSnapshotKey(interval, prefs)]
+
+    @Synchronized
+    private fun rememberChartSnapshot(
+        interval: String,
+        computation: ChartComputation,
+        state: CryptoDetailState
+    ) {
+        if (computation.candles.isEmpty()) return
+        val prefs = _prefs.value
+        val tailKey = indicatorTailKey(symbol, interval, prefs, closedCandleVersion, computation.candles)
+        val seed = indicatorTail.seedFor(tailKey)
+        chartSnapshots[chartSnapshotKey(interval, prefs)] = CachedChartSnapshot(
+            // La vista conserva la confluencia aplicada; los demás datos siguen siendo
+            // la salida base validada por las velas y los extras de este snapshot.
+            computation = computation.copy(smc = state.smc),
+            indicatorState = seed?.state,
+            extras = extraTfCandles.toMap(),
+            smcExtras = extraSmcCandles.toMap(),
+            historyExhausted = state.historyExhausted,
+            takerBuy = state.takerBuy,
+            takerSell = state.takerSell
+        )
+    }
+
+    @Synchronized
+    private fun rememberTakerSnapshot(interval: String, buy: List<Pair<Long, Double>>, sell: List<Pair<Long, Double>>) {
+        val key = chartSnapshotKey(interval)
+        val cached = chartSnapshots[key] ?: return
+        chartSnapshots[key] = cached.copy(takerBuy = buy, takerSell = sell)
+    }
+
+    private fun restoreTakerCache(interval: String, snapshot: CachedChartSnapshot) {
+        val key = "$symbol-$interval"
+        takerCache.clear()
+        takerCacheKey = key
+        val buysByIndex = snapshot.takerBuy.toMap()
+        val sellsByIndex = snapshot.takerSell.toMap()
+        snapshot.computation.candles.forEachIndexed { index, candle ->
+            val buy = buysByIndex[index.toLong()] ?: return@forEachIndexed
+            val sell = sellsByIndex[index.toLong()] ?: return@forEachIndexed
+            takerCache[candle.time] = buy to sell
+        }
+    }
 
     // bandas reales si hay cache de TFs superiores, null = deja el fallback sintetico
     private fun overlaySmcConfluence(smc: SmcData): SmcData? {
@@ -1008,6 +1089,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                             )
                         } else detail
                         _state.value = _state.value.withComputation(chartData).copy(detail = liveDetail)
+                        rememberChartSnapshot(tickInterval, chartData, _state.value)
                         refreshAnalysis()
                         // taker en vivo: la barra crece local, la red solo corrige la
                         // proporcion; cadencia por TF (2s en 1m/5m hasta 60s en semanales)
@@ -1053,6 +1135,13 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         lastTfPickMs = now
         noNewCandleStreak = 0
         val previous = _state.value
+        val prefsForLoad = _prefs.value
+        val cachedSnapshot = if (!force) cachedChartSnapshot(normalizedInterval, prefsForLoad) else null
+        val preservedCandles = when {
+            previous.selectedInterval == normalizedInterval && previous.candles.isNotEmpty() -> previous.candles
+            cachedSnapshot != null -> cachedSnapshot.computation.candles
+            else -> emptyList()
+        }
         // misma par/TF/fuente: una recarga completa conserva la historia vieja ya cargada
         val sameKey = previous.symbol == symbol && previous.source == source &&
             previous.selectedInterval == normalizedInterval && previous.candles.isNotEmpty()
@@ -1077,12 +1166,40 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         analysisJob?.cancel()
         chartJob = viewModelScope.launch {
             // si entro otro TF mientras se pintaba, este ya no pisa nada
-            _state.value = state.value.copy(selectedInterval = normalizedInterval, isLoading = true, error = "", takerBuy = emptyList(), takerSell = emptyList())
+            _state.value = state.value.copy(
+                selectedInterval = normalizedInterval,
+                isLoading = cachedSnapshot == null,
+                error = "",
+                takerBuy = cachedSnapshot?.takerBuy ?: emptyList(),
+                takerSell = cachedSnapshot?.takerSell ?: emptyList()
+            )
             try {
                 val masSnapshot = _prefs.value.mas
                 val neededTfs = masSnapshot
                     .filter { it.visible && it.timeframe != "chart" && it.timeframe != normalizedInterval }
                     .map { it.timeframe }.toSet()
+                if (cachedSnapshot != null) {
+                    extraTfCandles.clear()
+                    extraTfCandles.putAll(cachedSnapshot.extras)
+                    extraSmcCandles.clear()
+                    extraSmcCandles.putAll(cachedSnapshot.smcExtras)
+                    olderExhausted = cachedSnapshot.historyExhausted
+                    val snapshot = cachedSnapshot.computation
+                    restoreTakerCache(normalizedInterval, cachedSnapshot)
+                    val warmKey = indicatorTailKey(
+                        symbol, normalizedInterval, prefsForLoad, loadClosedVersion, snapshot.candles
+                    )
+                    cachedSnapshot.indicatorState?.let { tailState ->
+                        indicatorTail.store(IndicatorTailSeed(warmKey, snapshot, tailState))
+                    }
+                    _state.value = state.value.withComputation(snapshot).copy(
+                        selectedInterval = normalizedInterval,
+                        isLoading = false,
+                        historyExhausted = cachedSnapshot.historyExhausted,
+                        takerBuy = cachedSnapshot.takerBuy,
+                        takerSell = cachedSnapshot.takerSell
+                    )
+                }
                 // klines + extras en paralelo: se pinta una sola vez ya con todo
                 val rawKlinesDeferred = async(Dispatchers.IO) {
                     repository.getKlines(
@@ -1174,34 +1291,66 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 } else {
                     null
                 }
+                var reusedCachedTail = false
                 val chartData = withContext(Dispatchers.Default) {
                     val fresh = rawKlines.toCandleList()
                         .forSourceInterval(source, normalizedInterval)
                         .withFormedLiveCandle(normalizedInterval, liveNow, liveBucketNow)
-                    // recarga del mismo par/TF: lo ya retrocedido no se pierde
-                    val candles = capHistory(
-                        if (sameKey) mergeOlderCandles(previous.candles, fresh) else fresh
-                    )
+                    // Al volver a un TF, tambien se conserva la historia que el snapshot
+                    // ya habia paginado hacia atras.
+                    val currentForInterval = _state.value.takeIf {
+                        it.selectedInterval == normalizedInterval && it.candles.isNotEmpty()
+                    }?.candles ?: preservedCandles
+                    val candles = capHistory(if (currentForInterval.isNotEmpty()) {
+                        mergeOlderCandles(currentForInterval, fresh)
+                    } else fresh)
 
                     if (candles.isEmpty()) {
                         return@withContext ChartComputation()
                     }
 
-                    candles.toChartComputation(
-                        normalizedInterval, masSnapshot, extraTfCandles.toMap(),
-                        closedVersion = loadClosedVersion
+                    val extrasNow = extraTfCandles.toMap()
+                    val smcExtrasNow = extraSmcCandles.toMap()
+                    val cached = cachedSnapshot?.takeIf {
+                        it.extras == extrasNow && it.smcExtras == smcExtrasNow &&
+                            it.computation.candles.size == candles.size &&
+                            it.computation.candles.dropLast(1) == candles.dropLast(1)
+                    }
+                    val tailKey = indicatorTailKey(
+                        symbol, normalizedInterval, _prefs.value, loadClosedVersion, candles
                     )
+                    val cachedTail = cached?.indicatorState?.let { tailState ->
+                        recomputeIndicatorTail(
+                            candles,
+                            IndicatorTailSeed(tailKey, cached.computation, tailState),
+                            normalizedInterval,
+                            masSnapshot,
+                            _prefs.value,
+                            cached.computation.smc
+                        )
+                    }
+                    if (cachedTail != null) {
+                        reusedCachedTail = true
+                        indicatorTail.store(IndicatorTailSeed(tailKey, cachedTail, cached.indicatorState))
+                        cachedTail
+                    } else {
+                        candles.toChartComputation(
+                            normalizedInterval, masSnapshot, extrasNow,
+                            closedVersion = loadClosedVersion
+                        )
+                    }
                 }
                 // llego tarde: otro TF ya mando, no se pinta nada viejo
                 if (gen != chartGen || _state.value.selectedInterval != normalizedInterval) return@launch
 
-                val smcReal = withContext(Dispatchers.Default) {
+                val smcReal = if (reusedCachedTail) null else withContext(Dispatchers.Default) {
                     overlaySmcConfluence(chartData.smc)
                 }
                 _state.value = state.value.withComputation(chartData).copy(
                     smc = smcReal ?: chartData.smc,
                     isLoading = false
                 )
+                rememberChartSnapshot(normalizedInterval, chartData, _state.value)
                 // extras ya traidos en paralelo arriba; solo refresca analisis
                 if (gen != chartGen) return@launch
                 refreshAnalysis()
@@ -1212,7 +1361,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {}
-                syncTaker(500)
+                // El snapshot ya trae el histórico taker; solo se consulta la vela más reciente.
+                // Sin snapshot se conserva la carga completa para poblar el subchart.
+                syncTaker(if (cachedSnapshot?.takerBuy?.isNotEmpty() == true) 10 else 500)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1228,13 +1379,19 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private fun markOlderExhausted() {
         olderExhausted = true
         _state.value = _state.value.copy(historyExhausted = true)
+        val interval = _state.value.selectedInterval
+        cachedChartSnapshot(interval, _prefs.value)?.let { cached ->
+            synchronized(this) {
+                chartSnapshots[chartSnapshotKey(interval)] = cached.copy(historyExhausted = true)
+            }
+        }
     }
 
     // Historia vieja bajo demanda: al retroceder al borde izquierdo se pide la tanda
     // anterior y se pega delante. El viewport lo compensa el chart (no salta).
     fun loadOlderHistory() {
         val current = _state.value
-        if (current.isLoading || current.candles.isEmpty()) return
+        if (current.isLoading || chartJob?.isActive == true || current.candles.isEmpty()) return
         if (olderLoading || olderExhausted) return
         if (current.candles.size >= MAX_HISTORY_CANDLES) return
         val now = System.currentTimeMillis()
@@ -1299,6 +1456,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     prependedCount = shift,
                     prependSeq = _state.value.prependSeq + 1
                 )
+                rememberChartSnapshot(interval, chartData, _state.value)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1374,6 +1532,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             if (smcReal != null) comp.copy(smc = smcReal) else comp
         }
         _state.value = _state.value.withComputation(chartData)
+        rememberChartSnapshot(interval, chartData, _state.value)
         refreshAnalysis()
         // vela recien cerrada: se corrige la proporcion real del taker una sola vez
         syncTaker(10)
@@ -1636,6 +1795,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         const val DETAIL_REST_REFRESH_MS = 30_000L
         // TV sin stream intradiario: el detalle se relee a ritmo de su memo
         const val TV_DETAIL_MS = 15_000L
+        // evita acumular 20 TFs con sus velas e indicadores completos en memoria
+        const val CHART_SNAPSHOT_LIMIT = 3
         // nota: gracia post-cierre pa' que el exchange publique la vela antes del tail
         const val CLOSE_SYNC_GRACE_MS = 1_200L
         const val DEFAULT_CHART_INTERVAL = Timeframes.DEFAULT_CHART_KEY

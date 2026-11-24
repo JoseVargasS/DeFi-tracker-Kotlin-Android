@@ -11,6 +11,7 @@ interface BinanceFuturesApi {
     suspend fun getKlines(
         @Query("symbol") symbol: String,
         @Query("interval") interval: String,
-        @Query("limit") limit: Int = 500
+        @Query("limit") limit: Int = 500,
+        @Query("startTime") startTimeMs: Long? = null
     ): List<List<Any>>
 }

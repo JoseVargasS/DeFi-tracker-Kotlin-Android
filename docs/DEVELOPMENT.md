@@ -101,6 +101,11 @@ Select-String -Path app/src/main/java -Pattern "probe|TEMP|counter" -Recurse
 | dataset rebuilds | **1 per minute** (one per closed candle) |
 | REST calls to the exchange | ~2 per minute (the 24h stats) + taker per its cadence; the price comes from the socket |
 
+The Taker poll cadence does not change when its history is cached. Its initial request can
+read up to 500 bars; normal cached corrections use a 10-row limit and usually return only
+the current bar. This reduces response size and Binance request weight, not poll count.
+Battery savings have not been measured; do not report them as a benchmark result.
+
 More than one rebuild per minute means the rebuild gate regressed — see
 `docs/CHART_PIPELINE.md` §2.
 
