@@ -270,14 +270,20 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     fun toggleMacdSub() = updatePrefs { it.copy(macdVisible = !it.macdVisible) }
     fun toggleTakerSub() {
         val next = !_prefs.value.takerVisible
-        updatePrefs { it.copy(takerVisible = next) }
+        updatePrefs { it.copy(takerVisible = next, volDeltaVisible = if (next) false else it.volDeltaVisible) }
+        if (next) viewModelScope.launch { syncTaker(500) }
+    }
+
+    fun toggleVolDeltaSub() {
+        val next = !_prefs.value.volDeltaVisible
+        updatePrefs { it.copy(volDeltaVisible = next, takerVisible = if (next) false else it.takerVisible) }
         if (next) viewModelScope.launch { syncTaker(500) }
     }
 
     // nota: taker siempre de Binance Futuros; el tick fusiona (conserva lo previo),
     // el full de 500 solo al abrir/cambiar TF o prender el toggle
     private suspend fun syncTaker(limit: Int) {
-        if (!_prefs.value.takerVisible) return
+        if (!_prefs.value.takerVisible && !_prefs.value.volDeltaVisible) return
         lastTakerSyncAt = System.currentTimeMillis()
         val interval = _state.value.selectedInterval
         val cacheKey = "$symbol-$interval"
@@ -319,8 +325,15 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             sell.add(i.toLong() to q.second)
         }
         if (buy.isNotEmpty() && _state.value.selectedInterval == interval) {
-            _state.value = _state.value.copy(takerBuy = buy, takerSell = sell)
-            rememberTakerSnapshot(interval, buy, sell)
+            val deltaSeries = calculateVolDelta(buy, sell)
+            _state.value = _state.value.copy(
+                takerBuy = buy,
+                takerSell = sell,
+                volDelta = deltaSeries.delta,
+                volDeltaMa = deltaSeries.average,
+                takerRevision = _state.value.takerRevision + 1
+            )
+            rememberTakerSnapshot(interval, buy, sell, deltaSeries, _state.value.takerRevision)
         }
     }
     fun toggleRsiDiv() {
@@ -400,7 +413,10 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         val smcExtras: Map<String, List<CandleData>>,
         val historyExhausted: Boolean,
         val takerBuy: List<Pair<Long, Double>>,
-        val takerSell: List<Pair<Long, Double>>
+        val takerSell: List<Pair<Long, Double>>,
+        val volDelta: List<Pair<Long, Double>>,
+        val volDeltaMa: List<Pair<Long, Double>>,
+        val takerRevision: Int
     )
 
     private fun chartSnapshotKey(interval: String, prefs: IndicatorPrefs = _prefs.value): String =
@@ -429,15 +445,30 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             smcExtras = extraSmcCandles.toMap(),
             historyExhausted = state.historyExhausted,
             takerBuy = state.takerBuy,
-            takerSell = state.takerSell
+            takerSell = state.takerSell,
+            volDelta = state.volDelta,
+            volDeltaMa = state.volDeltaMa,
+            takerRevision = state.takerRevision
         )
     }
 
     @Synchronized
-    private fun rememberTakerSnapshot(interval: String, buy: List<Pair<Long, Double>>, sell: List<Pair<Long, Double>>) {
+    private fun rememberTakerSnapshot(
+        interval: String,
+        buy: List<Pair<Long, Double>>,
+        sell: List<Pair<Long, Double>>,
+        deltaSeries: VolDeltaSeries,
+        revision: Int
+    ) {
         val key = chartSnapshotKey(interval)
         val cached = chartSnapshots[key] ?: return
-        chartSnapshots[key] = cached.copy(takerBuy = buy, takerSell = sell)
+        chartSnapshots[key] = cached.copy(
+            takerBuy = buy,
+            takerSell = sell,
+            volDelta = deltaSeries.delta,
+            volDeltaMa = deltaSeries.average,
+            takerRevision = revision
+        )
     }
 
     private fun restoreTakerCache(interval: String, snapshot: CachedChartSnapshot) {
@@ -1207,7 +1238,10 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 isLoading = cachedSnapshot == null,
                 error = "",
                 takerBuy = cachedSnapshot?.takerBuy ?: emptyList(),
-                takerSell = cachedSnapshot?.takerSell ?: emptyList()
+                takerSell = cachedSnapshot?.takerSell ?: emptyList(),
+                volDelta = cachedSnapshot?.volDelta ?: emptyList(),
+                volDeltaMa = cachedSnapshot?.volDeltaMa ?: emptyList(),
+                takerRevision = cachedSnapshot?.takerRevision ?: 0
             )
             try {
                 val masSnapshot = _prefs.value.mas
@@ -1233,7 +1267,10 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                         isLoading = false,
                         historyExhausted = cachedSnapshot.historyExhausted,
                         takerBuy = cachedSnapshot.takerBuy,
-                        takerSell = cachedSnapshot.takerSell
+                        takerSell = cachedSnapshot.takerSell,
+                        volDelta = cachedSnapshot.volDelta,
+                        volDeltaMa = cachedSnapshot.volDeltaMa,
+                        takerRevision = cachedSnapshot.takerRevision
                     )
                 }
                 // klines + extras en paralelo: se pinta una sola vez ya con todo
@@ -1498,9 +1535,13 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 val shift = candles.size - before0.size
                 val buy = _state.value.takerBuy.map { (i, v) -> (i + shift) to v }
                 val sell = _state.value.takerSell.map { (i, v) -> (i + shift) to v }
+                val deltaSeries = calculateVolDelta(buy, sell)
                 _state.value = _state.value.withComputation(chartData).copy(
                     takerBuy = buy,
                     takerSell = sell,
+                    volDelta = deltaSeries.delta,
+                    volDeltaMa = deltaSeries.average,
+                    takerRevision = _state.value.takerRevision,
                     prependedCount = shift,
                     prependSeq = _state.value.prependSeq + 1
                 )
@@ -1877,6 +1918,9 @@ data class CryptoDetailState(
     val macdHist: List<Pair<Long, Double>> = emptyList(),
     val takerBuy: List<Pair<Long, Double>> = emptyList(),
     val takerSell: List<Pair<Long, Double>> = emptyList(),
+    val volDelta: List<Pair<Long, Double>> = emptyList(),
+    val volDeltaMa: List<Pair<Long, Double>> = emptyList(),
+    val takerRevision: Int = 0,
     val smc: SmcData = SmcData(),
     val rsiDiv: List<RsiDiv> = emptyList(),
     val selectedInterval: String = "15m",

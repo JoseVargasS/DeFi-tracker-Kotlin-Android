@@ -122,7 +122,7 @@ import com.defitracker.app.presentation.crypto_detail.sheets.*
 @Composable
 fun TakerChart(
     state: CryptoDetailState,
-    chartRef: MutableState<BarChart?>,
+    chartRef: MutableState<BarLineChartBase<*>?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
     peers: SubChartRefs? = null
 ) {
@@ -237,7 +237,7 @@ fun TakerChart(
             val isNewDataset = lastRenderedDataKey.value != viewportKey
 
             // nota: el taker cambia cada tick por el merge; se reconstruye solo cuando cambio
-            val takerKey = "${state.takerBuy.size}-${state.takerBuy.lastOrNull()?.second}-${state.takerSell.lastOrNull()?.second}"
+            val takerKey = "${state.takerRevision}-${state.takerBuy.size}-${state.takerBuy.lastOrNull()?.second}-${state.takerSell.lastOrNull()?.second}"
             val needsBuild = isNewDataset || (chart.data?.dataSetCount ?: 0) == 0 || lastTakerKey.value != takerKey
             if (needsBuild) {
                 val barData = BarData()
@@ -283,8 +283,12 @@ fun TakerChart(
     )
 }
 
-private fun formatTakerCompact(v: Double): String = when {
-    v >= 1_000_000 -> String.format(Locale.US, "%.3fM", v / 1_000_000)
-    v >= 1_000 -> String.format(Locale.US, "%.3fK", v / 1_000)
-    else -> String.format(Locale.US, "%.1f", v)
+internal fun formatTakerCompact(v: Double): String {
+    val magnitude = abs(v)
+    val formatted = when {
+        magnitude >= 1_000_000 -> String.format(Locale.US, "%.3fM", magnitude / 1_000_000)
+        magnitude >= 1_000 -> String.format(Locale.US, "%.3fK", magnitude / 1_000)
+        else -> String.format(Locale.US, "%.1f", magnitude)
+    }
+    return if (v < 0.0) "-$formatted" else formatted
 }

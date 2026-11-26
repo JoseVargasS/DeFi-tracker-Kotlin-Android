@@ -130,6 +130,7 @@ fun IndicatorsSheet(
     onToggleRsi: () -> Unit,
     onToggleMacd: () -> Unit,
     onToggleTaker: () -> Unit,
+    onToggleVolDelta: () -> Unit,
     onToggleRsiDiv: () -> Unit,
     onToggleRsiDivHidden: () -> Unit,
     onOpenMAs: () -> Unit = {},
@@ -199,7 +200,8 @@ fun IndicatorsSheet(
                 PillOption("StochRSI", prefs.stochVisible, onToggleStoch),
                 PillOption("RSI", prefs.rsiVisible, onToggleRsi),
                 PillOption("MACD", prefs.macdVisible, onToggleMacd),
-                PillOption("C/V Taker", prefs.takerVisible, onToggleTaker)
+                PillOption("C/V Taker", prefs.takerVisible, onToggleTaker),
+                PillOption("Vol Delta", prefs.volDeltaVisible, onToggleVolDelta)
             )
         )
         Spacer(modifier = Modifier.height(12.dp))

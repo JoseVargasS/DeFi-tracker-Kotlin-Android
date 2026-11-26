@@ -24,7 +24,7 @@ import androidx.core.view.ViewCompat
 import com.defitracker.app.R
 import com.defitracker.app.presentation.crypto_detail.*
 import com.defitracker.app.tradedesk.domain.model.TradePosition
-import com.github.mikephil.charting.charts.BarChart
+import com.github.mikephil.charting.charts.BarLineChartBase
 import com.github.mikephil.charting.charts.CombinedChart
 import com.github.mikephil.charting.charts.LineChart
 import java.text.SimpleDateFormat
@@ -44,7 +44,7 @@ internal class PriceCombinedChart(
     internal val stochChartRef: MutableState<LineChart?>,
     internal val rsiChartRef: MutableState<LineChart?>,
     internal val macdChartRef: MutableState<CombinedChart?>,
-    internal val takerChartRef: MutableState<BarChart?>
+    internal val takerChartRef: MutableState<BarLineChartBase<*>?>
 ) : CombinedChart(context) {
     val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GraphicsColor.WHITE

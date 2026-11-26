@@ -123,7 +123,7 @@ data class SubChartRefs(
     val stoch: MutableState<LineChart?>,
     val rsi: MutableState<LineChart?>,
     val macd: MutableState<CombinedChart?>,
-    val taker: MutableState<BarChart?>
+    val taker: MutableState<BarLineChartBase<*>?>
 )
 
 // nota: pan horizontal desde el sub estilo OKX. El sub nunca panea solo (su clamp nativo

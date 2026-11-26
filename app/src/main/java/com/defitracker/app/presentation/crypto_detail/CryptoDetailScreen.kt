@@ -353,7 +353,7 @@ fun CryptoDetailScreen(
                 val stochChartRef = remember { mutableStateOf<LineChart?>(null) }
                 val rsiChartRef = remember { mutableStateOf<LineChart?>(null) }
                 val macdChartRef = remember { mutableStateOf<CombinedChart?>(null) }
-                val takerChartRef = remember { mutableStateOf<BarChart?>(null) }
+                val takerChartRef = remember { mutableStateOf<BarLineChartBase<*>?>(null) }
                 val subRefs = remember { SubChartRefs(stochChartRef, rsiChartRef, macdChartRef, takerChartRef) }
                 // altos arrastrables, subs mas altos por defecto
                 var priceW by remember { mutableFloatStateOf(4f) }
@@ -361,11 +361,12 @@ fun CryptoDetailScreen(
                 var rsiW by remember { mutableFloatStateOf(0.7f) }
                 var macdW by remember { mutableFloatStateOf(0.7f) }
                 var takerW by remember { mutableFloatStateOf(0.7f) }
-                val anySub = prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible || prefs.takerVisible
+                val takerPanelVisible = prefs.takerVisible || prefs.volDeltaVisible
+                val anySub = prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible || takerPanelVisible
                 val subsTotalW = (if (prefs.stochVisible) stochW else 0f) +
                     (if (prefs.rsiVisible) rsiW else 0f) +
                     (if (prefs.macdVisible) macdW else 0f) +
-                    (if (prefs.takerVisible) takerW else 0f)
+                    (if (takerPanelVisible) takerW else 0f)
                 when {
                     state.candles.isNotEmpty() -> {
                         // fade al montar: suaviza la entrada sin tapar el layout.
@@ -453,11 +454,11 @@ fun CryptoDetailScreen(
                                     val subN = (if (prefs.stochVisible) 1 else 0) +
                                         (if (prefs.rsiVisible) 1 else 0) +
                                         (if (prefs.macdVisible) 1 else 0) +
-                                        (if (prefs.takerVisible) 1 else 0)
+                                        (if (takerPanelVisible) 1 else 0)
                                     val subDivN = (if (prefs.stochVisible && prefs.rsiVisible) 1 else 0) +
                                         (if (prefs.macdVisible && prefs.rsiVisible) 1 else 0) +
                                         (if (prefs.macdVisible && prefs.stochVisible && !prefs.rsiVisible) 1 else 0) +
-                                        (if (prefs.takerVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) 1 else 0)
+                                        (if (takerPanelVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) 1 else 0)
                                     val tight = maxHeight < 72.dp * subN + 10.dp * subDivN
                                     val sh = { w: Float -> (maxHeight * (w / subsTotalW)).coerceAtLeast(72.dp) }
                                     fun androidx.compose.foundation.layout.ColumnScope.subMod(w: Float): Modifier =
@@ -523,7 +524,7 @@ fun CryptoDetailScreen(
                                 MacdChart(state, macdChartRef, priceChartRef, subRefs)
                             }
                         }
-                        if (prefs.takerVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) {
+                        if (takerPanelVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) {
                             // divisor ultimo-sub/taker
                             ChartResizeDivider { dy ->
                                 var d = dy / areaHpx.coerceAtLeast(1f) * (stochW + rsiW + macdW + takerW)
@@ -560,6 +561,10 @@ fun CryptoDetailScreen(
                         if (prefs.takerVisible) {
                             Box(modifier = subMod(takerW)) {
                                 TakerChart(state, takerChartRef, priceChartRef, subRefs)
+                            }
+                        } else if (prefs.volDeltaVisible) {
+                            Box(modifier = subMod(takerW)) {
+                                VolDeltaChart(state, takerChartRef, priceChartRef, subRefs)
                             }
                         }
                                     }
@@ -621,6 +626,7 @@ fun CryptoDetailScreen(
                         onToggleRsi = { viewModel.toggleRsiSub() },
                         onToggleMacd = { viewModel.toggleMacdSub() },
                         onToggleTaker = { viewModel.toggleTakerSub() },
+                        onToggleVolDelta = { viewModel.toggleVolDeltaSub() },
                         onToggleRsiDiv = { viewModel.toggleRsiDiv() },
                         onToggleRsiDivHidden = { viewModel.toggleRsiDivHidden() },
                         // medias en su propio bottom sheet encima del de indicadores
@@ -868,7 +874,7 @@ fun PriceChart(
     stochChartRef: MutableState<LineChart?>,
     rsiChartRef: MutableState<LineChart?>,
     macdChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
-    takerChartRef: MutableState<BarChart?> = mutableStateOf(null),
+    takerChartRef: MutableState<BarLineChartBase<*>?> = mutableStateOf(null),
     crossX: MutableFloatState = mutableFloatStateOf(-1f),
     onPositioned: () -> Unit = {}
 ) {

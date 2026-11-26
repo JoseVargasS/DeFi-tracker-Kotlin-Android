@@ -284,6 +284,12 @@ Its network cadence is `Timeframes.takerRefreshMs` (2 s on 1m/5m up to 60 s on 2
 The bar itself grows locally on every tick; the call only corrects the buy/sell split.
 See `docs/DATA_SOURCES.md` §6.
 
+`Vol Delta` is an alternate view in the same subchart slot as `C/V Taker`; the two
+preferences are mutually exclusive. It derives `buy - sell` from the already cached taker
+series, draws positive/negative bars around zero, and overlays a 20-bar SMA. It does not
+add a request or run on the 2 s price tick; it recalculates only when the taker data is
+synced, and its series is included in the chart snapshot for warm restore.
+
 ### 4.9 Early divergences expire
 
 `mergeConfirmedAndEarly(confirmed, early, lastIndex)` keeps an early ("Pre") divergence
@@ -497,9 +503,10 @@ chart component goes in its own focused file; never grow `CryptoDetailScreen.kt`
 6. **Wiring**: integrate through the extracted chart wiring (`PriceChart` refs, `sync*`
    helpers, layout weights/dividers, `IndicatorsSheet` grid). Do not append wiring to
    `CryptoDetailScreen.kt`.
-7. **Network-fed series** (taker C/V is the exception): fetch in `loadChartData` / tick
+7. **Network-fed series** (taker C/V and derived Vol Delta are the exception): fetch in `loadChartData` / tick
    via `repository`, align by candle time in the ViewModel, keep them out of
-   `toChartComputation`.
+   `toChartComputation`. A local series derived only from taker C/V should reuse that
+   cache and cadence instead of adding another request.
 8. **Exactness**: if the series must stay exact on every tick, add its tail to
    `IndicatorTail` (state at `n-2` + a last-value recompute) and cover it in
    `IndicatorTailTest` with a 1e-9 last-value comparison. Series that depend on the live
