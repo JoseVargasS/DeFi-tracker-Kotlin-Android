@@ -188,18 +188,12 @@ class CryptoRepositoryImpl @Inject constructor(
     }
 
     suspend fun getPairDetail(symbol: String, source: String): PairDetail {
-        return try {
-            when (source) {
-                Brokers.MEXC -> getMexcFuturesPairDetail(symbol)
-                Brokers.BITUNIX -> getBitunixPairDetail(symbol)
-                Brokers.BINGX -> getBingxPairDetail(symbol)
-                Brokers.TV -> getTvPairDetail(symbol)
-                else -> getBinancePairDetail(symbol)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            PairDetail(symbol, "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", "0.00", true)
+        return when (source) {
+            Brokers.MEXC -> getMexcFuturesPairDetail(symbol)
+            Brokers.BITUNIX -> getBitunixPairDetail(symbol)
+            Brokers.BINGX -> getBingxPairDetail(symbol)
+            Brokers.TV -> getTvPairDetail(symbol)
+            else -> getBinancePairDetail(symbol)
         }
     }
 
@@ -357,6 +351,7 @@ class CryptoRepositoryImpl @Inject constructor(
             throw e
         } catch (e: Exception) {
             logNonFatal("Klines request failed for $symbol/$interval", e)
+            if (forceRefresh) throw e
             if (useCache) klineCache[cacheKey]?.rows ?: emptyList() else emptyList()
         }
     }
@@ -874,6 +869,8 @@ class CryptoRepositoryImpl @Inject constructor(
                 quoteVolume = stats.quoteVolume,
                 isPositive = (stats.priceChangePercent.toDoubleValue()) >= 0
             )
+        } catch (exception: CancellationException) {
+            throw exception
         } catch (exception: Exception) {
             logNonFatal("24h stats request failed for $symbol, falling back to ticker price", exception)
             val fallbackPrice = binanceApi.getPrice(symbol).price.toDoubleValue()

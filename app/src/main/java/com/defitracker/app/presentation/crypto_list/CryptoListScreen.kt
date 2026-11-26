@@ -265,6 +265,15 @@ fun CryptoListScreen(
                     }
                 }
 
+                if (state.error.isNotBlank()) {
+                    Text(
+                        text = state.error,
+                        color = AppGold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = isSearchMode,
                     enter = fadeIn() + expandVertically(),

@@ -168,6 +168,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private var refreshJob: Job? = null
     private var livePricesJob: Job? = null
     private var chartUpdatesActive = false
+    private var chartWasPaused = false
+    private var chartRetryJob: Job? = null
     private var chartJob: Job? = null
     // generacion del chart: cada cambio de TF sube el numero y los resultados viejos se descartan
     private var chartGen = 0
@@ -888,9 +890,14 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             try {
                 val detail = repository.getPairDetail(symbol, source)
                 lastRestAt = System.currentTimeMillis()
-                _state.value = state.value.copy(detail = detail, isLoading = false)
+                _state.value = state.value.copy(detail = detail, isLoading = false, error = "")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = state.value.copy(error = e.message ?: "Error", isLoading = false)
+                _state.value = state.value.copy(
+                    error = e.message ?: "No se pudo actualizar el precio. Reintentando…",
+                    isLoading = false
+                )
             }
         }
     }
@@ -935,14 +942,19 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         if (active) {
             startLivePrices()
             startUpdates()
+            if (chartWasPaused) refreshAll()
+            chartWasPaused = false
             if (analysisOpen) refreshAnalysis(force = true)
         } else {
+            chartWasPaused = true
             refreshJob?.cancel()
             refreshJob = null
             livePricesJob?.cancel()
             livePricesJob = null
             analysisJob?.cancel()
             analysisJob = null
+            chartRetryJob?.cancel()
+            chartRetryJob = null
         }
     }
 
@@ -969,10 +981,14 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     val detail = if (cached != null && !shouldFetchRest(lastRestAt, nowLoop, restGap)) {
                         cached
                     } else {
-                        val fresh = repository.getPairDetail(symbol, source)
+                        // Evita volver a golpear REST cada 2 s si el socket sigue fresco.
+                        // Si el socket tambien se corto, el intervalo baja automaticamente a 2 s.
                         lastRestAt = nowLoop
-                        // un fallo del REST llega como 0.00: no se pisa el H/L que ya teniamos
-                        if (fresh.price.toDoubleValue() > 0.0 || cached == null) fresh else cached
+                        val fresh = repository.getPairDetail(symbol, source)
+                        if (fresh.price.toDoubleValue() <= 0.0) {
+                            throw IllegalStateException("El broker devolvio un precio vacio")
+                        }
+                        fresh
                     }
                     val socketPrice = quote?.priceValue ?: 0.0
                     val useSocket = socketFresh && socketPrice > 0.0
@@ -1138,6 +1154,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 } catch (e: Exception) {
                     // nunca mas silencioso, el loop del chart fallaba sin dejar rastro
                     logNonFatal("Detail refresh tick failed for $symbol", e)
+                    _state.value = state.value.copy(error = e.message ?: "Sin datos del broker; reintentando…")
                 }
             }
         }
@@ -1389,7 +1406,19 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 logNonFatal("Chart data load failed for $symbol/$normalizedInterval", e)
                 if (gen == chartGen) {
                     _state.value = state.value.copy(isLoading = false, error = e.message ?: "Error")
+                    scheduleChartRetry(normalizedInterval, gen)
                 }
+            }
+        }
+    }
+
+    private fun scheduleChartRetry(interval: String, failedGeneration: Int) {
+        if (!chartUpdatesActive) return
+        chartRetryJob?.cancel()
+        chartRetryJob = viewModelScope.launch {
+            delay(CHART_RETRY_MS)
+            if (chartUpdatesActive && chartGen == failedGeneration) {
+                loadChartData(interval, force = true)
             }
         }
     }
@@ -1810,6 +1839,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         const val TAG = "CryptoDetailVM"
         // el precio y la vela en curso se refrescan siempre a este ritmo
         const val DETAIL_REFRESH_MS = 2_000L
+        const val CHART_RETRY_MS = 3_000L
         // con el socket vivo el REST solo refresca H/L/% y el volumen de 24h
         const val DETAIL_REST_REFRESH_MS = 30_000L
         // TV sin stream intradiario: el detalle se relee a ritmo de su memo

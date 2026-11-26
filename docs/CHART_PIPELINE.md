@@ -42,7 +42,11 @@ The detail tick and the ViewModel's collector of the shared price flow are activ
 the detail destination is at least `STARTED`. Minimizing the app or leaving the detail cancels
 these jobs (including in-flight analysis); returning resumes the same 2 s visible cadence.
 Chart snapshots, indicator caches and viewport state remain in memory, so resume does not
-rebuild the UI just to restart live updates. If Pulse is open, its analysis refreshes on return.
+rebuild the UI just to restart live updates. Resume also forces a fresh detail and candle
+request to reconcile any time missed while Android suspended network access. If the forced
+candle request fails, the existing candles stay visible, the screen marks them temporarily
+stale, and one retry runs after 3 s while the chart is visible; minimizing cancels that retry.
+If Pulse is open, its analysis refreshes on return.
 
 `toChartComputation` is the only place that produces `ChartComputation`. Subcharts consume
 `state` fields; the price chart consumes the same object plus its own dataset.

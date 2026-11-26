@@ -387,6 +387,15 @@ fun CryptoDetailScreen(
                                 trackColor = CardBg
                             )
                         }
+                        if (state.error.isNotBlank() && state.candles.isNotEmpty()) {
+                            Text(
+                                text = "Datos temporalmente desactualizados: ${state.error}",
+                                color = AppGold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                            )
+                        }
                         Box(modifier = Modifier.weight(priceW).heightIn(min = 240.dp)) {
                             PriceChart(
                                 state = state,

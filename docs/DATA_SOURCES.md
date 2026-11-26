@@ -86,6 +86,15 @@ valid symbols keep streaming.
 (`streamUrl()` returns the all-market `!miniTicker@arr` URL instead). The parser handles
 both shapes: `data` is an object in the combined stream and an array in the all-market one.
 
+When the app returns to the foreground, the visible pair list immediately refreshes its
+prices once and resumes the shared ticker collection. If REST fails, it keeps the last
+visible price, shows a temporary status, and retries after 5 s while the list is active;
+normal selective REST fallback returns to 30 s after a successful pass. The chart also
+forces a fresh detail + candle read when it resumes. A failed forced candle request is
+reported as stale data rather than being mistaken for a successful cache hit, and retries
+after 3 s only while the chart remains visible. These recovery retries stop on minimize;
+the visible live socket and the 2 s chart tick are unchanged.
+
 Measured on this network (2026-11-11): Bitunix and BingX **close the socket every 30–60 s**
 with an abnormal close (`code 1006`, no close frame) — reproduced with a bare Node client
 that does nothing but subscribe, so it is not the app and not the client's `pingInterval`

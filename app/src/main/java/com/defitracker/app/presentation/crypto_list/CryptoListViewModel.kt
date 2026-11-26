@@ -67,7 +67,8 @@ class CryptoListViewModel @Inject constructor(
                 fetchAvailableSymbols()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                _state.value = state.value.copy(error = e.message ?: "No se pudieron actualizar los datos")
             } finally {
                 _manualRefreshing.value = false
             }
@@ -176,9 +177,11 @@ class CryptoListViewModel @Inject constructor(
     private fun startPriceUpdates() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
+            var forceFirstRefresh = true
             while (true) {
-                refreshPrices()
-                delay(PRICE_REFRESH_MS)
+                val refreshed = refreshPrices(force = forceFirstRefresh)
+                forceFirstRefresh = false
+                delay(if (refreshed) PRICE_REFRESH_MS else PRICE_RETRY_MS)
             }
         }
     }
@@ -226,7 +229,13 @@ class CryptoListViewModel @Inject constructor(
                         // por segundo. Si se salta esta, el siguiente push trae el dato mas nuevo
                         if (now - lastPublishAt < LIVE_PUBLISH_MS) return@collect
                         lastPublishAt = now
-                        if (changed) _state.value = state.value.copy(pairs = updated)
+                        if (changed) {
+                            val currentState = state.value
+                            _state.value = currentState.copy(
+                                pairs = updated,
+                                error = if (currentState.error.isNotBlank()) "" else currentState.error
+                            )
+                        }
                         if (volsChanged) _volumes.value = newVols
                     }
             } catch (e: CancellationException) {
@@ -237,10 +246,10 @@ class CryptoListViewModel @Inject constructor(
 
     // respaldo REST: por defecto solo lo que el socket no cubre (TradingView, pares sin
     // tick fresco y pares que siguen en 0.00). force = refresca todo, only = solo esos.
-    private suspend fun refreshPrices(only: List<CryptoPair>? = null, force: Boolean = false) {
-        refreshMutex.withLock {
+    private suspend fun refreshPrices(only: List<CryptoPair>? = null, force: Boolean = false): Boolean {
+        return refreshMutex.withLock {
             val current = state.value.pairs
-            if (current.isEmpty()) return@withLock
+            if (current.isEmpty()) return@withLock true
             val targets = when {
                 only != null -> {
                     val live = current.associateBy { trackedKey(it.symbol, it.source) }
@@ -249,7 +258,7 @@ class CryptoListViewModel @Inject constructor(
                 force -> current
                 else -> selectForRest(current, lastTickAt, System.currentTimeMillis(), STALE_TICK_MS)
             }
-            if (targets.isEmpty()) return@withLock
+            if (targets.isEmpty()) return@withLock true
 
             val results: List<Pair<CryptoPair, PairDetail?>> = coroutineScope {
                 targets.map { pair ->
@@ -267,9 +276,13 @@ class CryptoListViewModel @Inject constructor(
 
             val updates = HashMap<String, CryptoPair>(results.size)
             val vols = HashMap<String, Double>(results.size)
+            var failedCount = 0
             for ((pair, detail) in results) {
                 // un fallo del REST llega como 0.00: se queda el precio que ya puso el socket
-                if (detail == null || detail.price.toDoubleValue() <= 0.0) continue
+                if (detail == null || detail.price.toDoubleValue() <= 0.0) {
+                    failedCount++
+                    continue
+                }
                 val key = trackedKey(pair.symbol, pair.source)
                 updates[key] = pair.copy(
                     price = detail.price,
@@ -278,13 +291,22 @@ class CryptoListViewModel @Inject constructor(
                 )
                 vols[key] = detail.quoteVolume.toDoubleValue()
             }
-            if (updates.isEmpty()) return@withLock
+            if (updates.isEmpty()) {
+                _state.value = state.value.copy(
+                    error = if (failedCount > 0) "Sin respuesta de precios; reintentando…" else ""
+                )
+                return@withLock failedCount == 0
+            }
 
             // se aplica sobre la lista ACTUAL: un par borrado mientras volaba el REST no vuelve
             val latest = state.value.pairs
             val updated = applyPrices(latest, updates)
-            if (updated !== latest) _state.value = state.value.copy(pairs = updated)
+            _state.value = state.value.copy(
+                pairs = updated,
+                error = if (failedCount > 0) "Algunos precios no respondieron; reintentando…" else ""
+            )
             if (vols.isNotEmpty()) _volumes.value = _volumes.value + vols
+            failedCount == 0
         }
     }
 
@@ -441,6 +463,7 @@ class CryptoListViewModel @Inject constructor(
         const val TAG = "CryptoListVM"
         // respaldo REST cada 30s (los sockets ya cubren Binance/MEXC al segundo)
         const val PRICE_REFRESH_MS = 30_000L
+        const val PRICE_RETRY_MS = 5_000L
         // tope de actualizaciones visuales del socket (4 por segundo)
         const val LIVE_PUBLISH_MS = 250L
         const val SPARK_REFRESH_MS = 300_000L
