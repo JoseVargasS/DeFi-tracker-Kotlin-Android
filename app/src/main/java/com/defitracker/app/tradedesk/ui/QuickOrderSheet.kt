@@ -3,29 +3,35 @@ package com.defitracker.app.tradedesk.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.defitracker.app.presentation.components.PillGrid
+import com.defitracker.app.presentation.components.PillOption
+import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
+import com.defitracker.app.tradedesk.controller.TradeBatchController
+import com.defitracker.app.tradedesk.domain.QuickOrderForms
+import com.defitracker.app.tradedesk.domain.QuickOrderItem
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeForms
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeSymbols
-import com.defitracker.app.tradedesk.domain.model.CardForm
 import com.defitracker.app.tradedesk.domain.model.MarketContract
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
-import com.defitracker.app.tradedesk.ui.TradeConfirmDialog
+import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
@@ -33,6 +39,17 @@ import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.SheetBg
 import com.defitracker.app.ui.theme.TextGray
 import java.util.Locale
+
+// La pantalla de detalle no necesita saber cómo se navega a la mesa.
+val LocalOpenTradeDesk = compositionLocalOf<() -> Unit> { {} }
+
+// Vista previa de un broker: cuanto se manda y si se puede.
+private data class QuickPreview(
+    val quantity: String,
+    val unit: String,
+    val ok: Boolean,
+    val nota: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,76 +61,138 @@ fun QuickOrderSheet(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("quick_order", 0) }
-    val brokers = listOf(TradeBrokers.MEXC, TradeBrokers.BITUNIX, TradeBrokers.BINGX)
-    var broker by rememberSaveable { mutableStateOf(prefs.getString("broker", TradeBrokers.MEXC) ?: TradeBrokers.MEXC) }
-    var leverage by rememberSaveable { mutableStateOf(prefs.getString("leverage", "10") ?: "10") }
-    var margin by rememberSaveable { mutableStateOf(prefs.getString("margin", "10") ?: "10") }
-    var confirm by remember { mutableStateOf<Pair<String, CardForm>?>(null) }
+    val brokers = TradeBrokers.ALL
+    // solo entran los brokers con key y con el par disponible
+    val disponibles = brokers.filter { viewModel.connected(it) && viewModel.isAvailable(it, symbol) }
+    var selected by remember {
+        val guardados = prefs.getString("brokers", "")!!.split(",").filter { it.isNotBlank() }
+        val inicial = guardados.filter { it in disponibles }
+        mutableStateOf(if (inicial.isEmpty()) disponibles.take(1).toSet() else inicial.toSet())
+    }
+    var leverage by rememberSaveable { mutableStateOf(savedNumber(prefs, "leverage", "10")) }
+    var margin by rememberSaveable { mutableStateOf(savedNumber(prefs, "margin", "10")) }
+    var marginMode by rememberSaveable {
+        mutableStateOf(
+            prefs.getString("margin_mode", "Aislado")
+                ?.takeIf { it == "Aislado" || it == "Cruzado" } ?: "Aislado"
+        )
+    }
+    var tipo by rememberSaveable { mutableStateOf("Mercado") }
+    var limitText by rememberSaveable { mutableStateOf("") }
+    var confirm by remember { mutableStateOf<Pair<String, List<QuickOrderItem>>?>(null) }
+    var realConfirm by remember { mutableStateOf(false) }
     val busy by viewModel.busyClaves.collectAsState()
     val dryRun by viewModel.state.dryRun.collectAsState()
     val focus = LocalFocusManager.current
-    val connected = viewModel.connected(broker)
-    val available = viewModel.isAvailable(broker, symbol)
-    val contract = viewModel.market(broker, symbol)
-    val brokerSymbol = when (broker) {
-        TradeBrokers.MEXC -> TradeSymbols.mexc(symbol)
-        TradeBrokers.BITUNIX -> TradeSymbols.bitunix(symbol)
-        else -> TradeSymbols.bingx(symbol)
-    }
+    val onOpenTradeDesk = LocalOpenTradeDesk.current
+
+    val selectedOrder = brokers.filter { it in selected }
     val marginValue = TradeForms.parseNumber(margin) ?: 0.0
     val levValue = TradeForms.parseNumber(leverage)?.toInt() ?: 0
-    val leverageAllowed = contract?.maxLeverage?.let { it <= 0 || levValue <= it } ?: false
     val notional = marginValue * levValue
-    val quantity = remember(broker, contract, notional, price) {
-        quantityPreview(broker, contract, notional, price)
+    val limitValue = TradeForms.parseNumber(limitText) ?: 0.0
+    // en limite manda el precio del campo; en mercado, el de referencia
+    val orderPrice = if (tipo == "Límite") limitValue else price
+    // solo MEXC manda el modo de margen: BingX va aislado fijo y Bitunix usa el
+// modo configurado en el broker, asi que el segmento se habilita con MEXC en
+    // la seleccion y avisa cuando ademas hay otros brokers
+    val otrosBrokers = selectedOrder.any { it != TradeBrokers.MEXC }
+    val marginModeEditable = TradeBrokers.MEXC in selectedOrder
+    val marginModeNote = when {
+        marginModeEditable && otrosBrokers -> "Se aplica a MEXC; Bitunix/BingX usan el modo del broker"
+        !marginModeEditable -> "Bitunix/BingX usan el modo del broker"
+        else -> ""
     }
-    val busyKey = "apertura|$broker|$brokerSymbol"
-    val isBusy = busyKey in busy
-    val form = remember(broker, brokerSymbol, leverage, margin, contract, price) {
-        TradeForms.cardForm(
-            symbol = brokerSymbol,
-            leverage = leverage,
-            size = margin,
-            tp = "",
-            sl = "",
-            marginMode = "Aislado",
-            sizeMode = "Margen",
-            limit = null
+
+    // una linea por broker: cuanto sale y si se puede mandar
+    val previews = selectedOrder.associateWith { broker ->
+        val contract = viewModel.market(broker, symbol)
+        val levOk = contract?.maxLeverage?.let { it <= 0 || levValue <= it } ?: false
+        val qty = quantityPreview(broker, contract, notional, orderPrice)
+        val nota = when {
+            !viewModel.connected(broker) -> "Falta la key"
+            !viewModel.isAvailable(broker, symbol) -> "No disponible"
+            contract == null -> "Sin contrato"
+            !levOk -> "Máximo ${contract.maxLeverage}x"
+            qty.isBlank() || qty == "—" -> "Cantidad bajo el mínimo"
+            else -> ""
+        }
+        QuickPreview(
+            quantity = qty,
+            unit = quantityUnit(broker, contract),
+            ok = nota.isEmpty(),
+            nota = nota
         )
     }
-    fun makeOrderForm(): CardForm? = form?.takeIf {
-        quantity.isNotBlank() && quantity != "—" && price > 0.0 && contract != null && leverageAllowed
-    }
+    val puedeEnviar = selectedOrder.isNotEmpty() &&
+        previews.values.all { it.ok } &&
+        orderPrice > 0.0 && marginValue > 0.0 && levValue >= 1
+    val isBusy = TradeBusyKeys.LOTE in busy
+
+    fun buildItems(side: String): List<QuickOrderItem> = QuickOrderForms.items(
+        brokers = selectedOrder,
+        symbol = symbol,
+        side = side,
+        leverage = leverage,
+        margin = margin,
+        marginMode = marginMode,
+        limitPrice = if (tipo == "Límite") limitValue else null
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = SheetBg,
-        contentColor = androidx.compose.ui.graphics.Color.White,
+        contentColor = Color.White,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // cabecera: titulo y DRY-RUN (dorado) / REAL (rojo)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Orden rápida · ${TradeSymbols.display(symbol)}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(if (dryRun) "DRY-RUN" else "REAL",
-                    color = if (dryRun) AppGold else AppRed,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Orden rápida · ${TradeSymbols.display(symbol)}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                QuickDryRunToggle(dryRun) { on ->
+                    if (on) viewModel.setDryRun(true) else realConfirm = true
+                }
             }
+            // enlace a la mesa y precio de referencia
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Órdenes y posiciones →",
+                    color = TextGray,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        focus.clearFocus()
+                        onDismiss()
+                        onOpenTradeDesk()
+                    }
+                )
+                Text("Ref. ${formatPriceForChart(price)}", color = TextGray, fontSize = 11.sp)
+            }
+            // brokers: multi-seleccion, el mismo margen y apalancamiento para todos
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 brokers.forEach { option ->
-                    val keyOk = viewModel.connected(option)
-                    val pairOk = viewModel.isAvailable(option, symbol)
-                    val enabled = keyOk && pairOk
+                    val enabled = option in disponibles
+                    val activo = option in selected
                     Column(
-                        Modifier.weight(1f).background(if (broker == option) AppGold.copy(alpha = .16f) else InputBg, RoundedCornerShape(8.dp))
-                            .clickable(enabled = enabled) { broker = option; prefs.edit().putString("broker", option).apply() }
-                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                        Modifier.weight(1f)
+                            .background(if (activo) AppGold.copy(alpha = .16f) else InputBg, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val nuevo = if (activo) selected - option else if (enabled) selected + option else selected
+                                selected = nuevo
+                                prefs.edit().putString("brokers", nuevo.joinToString(",")).apply()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(TradeBrokers.title(option), color = if (enabled) androidx.compose.ui.graphics.Color.White else TextGray, fontSize = 11.sp, maxLines = 1)
-                        if (!enabled) Text(if (!keyOk) "Falta la key" else "No disponible", color = TextGray, fontSize = 8.sp, maxLines = 1)
+                        Text(TradeBrokers.title(option), color = if (enabled) Color.White else TextGray, fontSize = 11.sp, maxLines = 1)
+                        if (!enabled) {
+                            Text(
+                                if (!viewModel.connected(option)) "Falta la key" else "No disponible",
+                                color = TextGray, fontSize = 8.sp, maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -121,25 +200,64 @@ fun QuickOrderSheet(
                 QuickNumberField("Apalancamiento", leverage, { leverage = it; prefs.edit().putString("leverage", it).apply() }, Modifier.weight(1f), "x")
                 QuickNumberField("Margen USDT", margin, { margin = it; prefs.edit().putString("margin", it).apply() }, Modifier.weight(1.3f), "USDT")
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("5", "10", "20").forEach { value ->
-                    FilterChip(selected = leverage == value, onClick = { leverage = value; prefs.edit().putString("leverage", value).apply() }, label = { Text("${value}x", fontSize = 10.sp) })
+            // modo de margen y tipo de orden
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Margen", color = TextGray, fontSize = 9.sp)
+                    PillGrid(
+                        listOf(
+                            PillOption("Aislado", marginMode == "Aislado", {
+                                marginMode = "Aislado"; prefs.edit().putString("margin_mode", "Aislado").apply()
+                            }, marginModeEditable),
+                            PillOption("Cruzado", marginMode == "Cruzado", {
+                                marginMode = "Cruzado"; prefs.edit().putString("margin_mode", "Cruzado").apply()
+                            }, marginModeEditable)
+                        ),
+                        columns = 2
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                Text("${quantity.ifBlank { "—" }} ${quantityUnit(broker, contract)} · ${formatUsdt(notional)} USDT", color = TextGray, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                Column(Modifier.weight(1f)) {
+                    Text("Tipo", color = TextGray, fontSize = 9.sp)
+                    PillGrid(
+                        listOf(
+                            PillOption("Mercado", tipo == "Mercado", { tipo = "Mercado" }),
+                            PillOption("Límite", tipo == "Límite", {
+                                tipo = "Límite"
+                                if (limitText.isBlank()) limitText = plainPrice(price)
+                            })
+                        ),
+                        columns = 2
+                    )
+                }
             }
-            Text("Precio de referencia: ${formatPriceForChart(price)} · aislado", color = TextGray, fontSize = 10.sp)
+            if (marginModeNote.isNotEmpty()) Text(marginModeNote, color = TextGray, fontSize = 9.sp)
+            if (tipo == "Límite") {
+                QuickNumberField("Precio límite", limitText, { limitText = it }, Modifier.fillMaxWidth(), "")
+            }
+            // una linea por broker: cuanto sale
+            selectedOrder.forEach { broker ->
+                val p = previews[broker]
+                val cantidad = p?.quantity ?: "—"
+                val unidad = p?.unit ?: ""
+                val nota = p?.nota.orEmpty()
+                Text(
+                    "${TradeBrokers.title(broker)} · $cantidad $unidad · ${formatUsdt(notional)} USDT" +
+                        if (nota.isEmpty()) "" else " · $nota",
+                    color = if (p?.ok == true) TextGray else AppRed,
+                    fontSize = 10.sp
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { makeOrderForm()?.let { confirm = "LONG" to it } },
-                    enabled = !isBusy && connected && available && makeOrderForm() != null,
-                    modifier = Modifier.weight(1f).height(42.dp), colors = ButtonDefaults.buttonColors(containerColor = AppGreen),
+                    onClick = { buildItems("LONG").takeIf { it.isNotEmpty() }?.let { confirm = "LONG" to it } },
+                    enabled = puedeEnviar && !isBusy,
+                    modifier = Modifier.weight(1f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = AppGreen),
                     shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)
                 ) { Text("LONG", fontWeight = FontWeight.Bold) }
                 Button(
-                    onClick = { makeOrderForm()?.let { confirm = "SHORT" to it } },
-                    enabled = !isBusy && connected && available && makeOrderForm() != null,
-                    modifier = Modifier.weight(1f).height(42.dp), colors = ButtonDefaults.buttonColors(containerColor = AppRed),
+                    onClick = { buildItems("SHORT").takeIf { it.isNotEmpty() }?.let { confirm = "SHORT" to it } },
+                    enabled = puedeEnviar && !isBusy,
+                    modifier = Modifier.weight(1f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = AppRed),
                     shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)
                 ) { Text("SHORT", fontWeight = FontWeight.Bold) }
             }
@@ -147,15 +265,22 @@ fun QuickOrderSheet(
             Spacer(Modifier.height(4.dp))
         }
     }
-    confirm?.let { (side, orderForm) ->
-        val qtyLabel = quantity
+    confirm?.let { (side, items) ->
         TradeConfirmDialog(
             title = "Confirmar ${side.lowercase(Locale.US)}",
-            rows = listOf(
-                "Broker" to TradeBrokers.title(broker), "Par" to brokerSymbol, "Lado" to side,
-                "Apalancamiento" to "${orderForm.lev}x", "Margen" to "${formatUsdt(orderForm.size)} USDT",
-                "Nocional" to "${formatUsdt(orderForm.notional)} USDT", "Cantidad" to "$qtyLabel ${quantityUnit(broker, contract)}"
-            ),
+            rows = buildList {
+                add("Par" to TradeSymbols.display(symbol))
+                add("Lado" to side)
+                add("Margen" to "${formatUsdt(marginValue)} USDT · ${levValue}x")
+                add("Tipo" to if (tipo == "Límite") "Límite · ${plainPrice(orderPrice)}" else "Mercado")
+                if (selectedOrder.contains(TradeBrokers.MEXC)) add("Modo" to marginMode)
+                items.forEach { item ->
+                    val p = previews[item.exchange]
+                    val cantidad = p?.quantity ?: "—"
+                    val unidad = p?.unit ?: ""
+                    add(TradeBrokers.title(item.exchange) to "${item.symbol} · $cantidad $unidad")
+                }
+            },
             warning = if (dryRun) "DRY-RUN: se simula, no se envía al broker." else "ESTO ES REAL: la orden se enviará al broker.",
             okLabel = "Confirmar orden",
             danger = !dryRun,
@@ -163,9 +288,27 @@ fun QuickOrderSheet(
                 confirm = null
                 focus.clearFocus()
                 onDismiss()
-                viewModel.openMarket(broker, brokerSymbol, orderForm, side)
+                // el lote ya serializa las escrituras por broker y respeta el DRY-RUN
+                viewModel.sendBatch(items.map {
+                    TradeBatchController.Item(it.index, it.exchange, it.symbol, it.side, it.form)
+                })
             },
             onDismiss = { confirm = null }
+        )
+    }
+    // salir de DRY-RUN: ahi las ordenes se envian de verdad
+    if (realConfirm) {
+        TradeConfirmDialog(
+            title = "REAL",
+            rows = listOf("Modo" to "Las órdenes se envían al broker"),
+            warning = "REAL — las órdenes se envían",
+            okLabel = "REAL",
+            danger = true,
+            onConfirm = {
+                viewModel.setDryRun(false)
+                realConfirm = false
+            },
+            onDismiss = { realConfirm = false }
         )
     }
 }
@@ -174,15 +317,57 @@ fun QuickOrderSheet(
 private fun QuickNumberField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier, suffix: String) {
     Column(modifier) {
         Text(label, color = TextGray, fontSize = 9.sp)
-        OutlinedTextField(
-            value = value, onValueChange = onChange, singleLine = true,
-            suffix = { Text(suffix, color = TextGray, fontSize = 10.sp) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {}),
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = AppGold, unfocusedBorderColor = TextGray, focusedContainerColor = InputBg, unfocusedContainerColor = InputBg)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // TradeInput: BasicTextField de 34 dp con texto blanco y cursor dorado.
+            // OutlinedTextField media 56 dp y aca el numero salia invisible sobre InputBg
+            TradeInput(
+                value = value,
+                onValueChange = onChange,
+                modifier = Modifier.weight(1f),
+                numeric = true,
+                height = 34.dp
+            )
+            if (suffix.isNotEmpty()) {
+                Text(suffix, color = TextGray, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+// DRY-RUN/REAL compacto: el Switch de Material no baja de 48 dp y tapaba el titulo
+@Composable
+private fun QuickDryRunToggle(dryRun: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            if (dryRun) "DRY-RUN" else "REAL",
+            color = if (dryRun) AppGold else AppRed,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
         )
+        Box(
+            modifier = Modifier
+                .size(width = 40.dp, height = 22.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(if (dryRun) AppGold.copy(alpha = 0.25f) else AppRed.copy(alpha = 0.25f))
+                .toggleable(
+                    value = dryRun,
+                    onValueChange = { onToggle(it) }
+                )
+                .semantics { contentDescription = if (dryRun) "DRY-RUN activo" else "REAL" },
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(if (dryRun) AppGold else AppRed)
+                    .align(if (dryRun) Alignment.CenterEnd else Alignment.CenterStart)
+            )
+        }
     }
 }
 
@@ -206,3 +391,11 @@ private fun quantityUnit(broker: String, contract: MarketContract?): String = wh
 }
 
 private fun formatUsdt(value: Double): String = String.format(Locale.US, "%,.2f", value)
+
+// valor guardado que sirve; si quedó vacío o ilegible, cae al default
+private fun savedNumber(prefs: android.content.SharedPreferences, key: String, default: String): String =
+    prefs.getString(key, default)?.takeIf { TradeForms.parseNumber(it) != null } ?: default
+
+// precio sin separadores de miles: el campo lo tiene que poder parsear
+private fun plainPrice(value: Double): String =
+    String.format(Locale.US, "%.8f", value).trimEnd('0').trimEnd('.')

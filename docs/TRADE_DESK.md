@@ -42,6 +42,7 @@ con claves del usuario.
 | `TradeFormat.kt` | Formatos de la mesa (precio, cantidad, PnL, USDT) |
 | `TradeNumbers.kt` | Redondeos y tolerancias numéricas |
 | `TradeForms.kt` | Formulario de la tarjeta: validación, nocional, volumen de cierre |
+| `QuickOrderForms.kt` | Una orden rápida por broker: símbolo, lado, margen y apalancamiento compartidos |
 | `TradeSizing.kt` | Tamaño → contratos/monedas según el paso del contrato |
 | `TradePairs.kt` | Filtro del buscador de pares |
 | `TradePnl.kt` | Neto = PnL − fee |
@@ -103,7 +104,7 @@ con claves del usuario.
 | `service/TradeWatchService.kt` | M6: foreground `dataSync`, lee posiciones cada 15 s (solo lectura) |
 | `ui/TradeScreen.kt` | Pantalla completa: cabecera, deck, tabs, diálogos y cola de eventos |
 | `ui/TradeViewModel.kt` | Puente con `TradeSession` (Hilt) |
-| `ui/QuickOrderSheet.kt` | Hoja del chart; usa `TradeForms`, `TradeSizing` y la confirmación común de apertura |
+| `ui/QuickOrderSheet.kt` | Hoja multi-broker del chart: DRY-RUN, mercado/límite, margen común y confirmación |
 | `ui/TradeHeader.kt` | Saldos, IP, switch DRY-RUN y menú |
 | `ui/TradeDeck.kt` | Pager de tarjetas, puntos y `ENVIAR TODAS` |
 | `ui/TradeCardForm.kt` | La tarjeta (medidas en `docs/DESIGN.md` §4) |
@@ -142,6 +143,10 @@ con claves del usuario.
    avisa al instante (`Poniendo a BE · BTC_USDT…`) y el candado se suelta al terminar o al
    fallar. Cualquier ruta de escritura nueva debe pasar por `busy.ejecutar(...)`; lo cubre
    `TradeBusyTest`.
+9. **La orden rápida del chart no abre una ruta de escritura nueva.** Multi-selecciona
+   brokers, arma un `TradeBatchController.Item` por broker y llama `sendBatch`: una sola
+   confirmación, la misma compuerta `LOTE`, el mismo DRY-RUN y el mismo trato de resultado
+   desconocido. Cada broker calcula su propia cantidad desde el nocional compartido.
 
 ---
 
@@ -161,6 +166,22 @@ TradeState                       →  la UI repinta filas y barra
 Toda escritura deja línea en `trades.log` (`OK …` / `ERR …`), y el cierre deja además
 `cierre {symbol} {pct}% vol={vol} ({exchange})` **antes** de mandar, igual que el escritorio:
 así un cierre parcial que "no hace nada" se puede rastrear después.
+
+La orden rápida del chart sigue el mismo camino después de su confirmación:
+
+```
+QuickOrderSheet → QuickOrderForms.items → TradeViewModel.sendBatch
+                → TradeBatchController → TradeBrokerGateway → broker
+```
+
+El modo de margen solo se envía a MEXC (`openType`): Bitunix y BingX usan el modo que ya
+tienen configurado en el broker. El segmento se habilita cuando **MEXC está en la selección**
+(y entonces dice "Se aplica a MEXC; Bitunix/BingX usan el modo del broker"); sin MEXC queda
+deshabilitado, mostrando igual cuál es el vigente. Los campos numéricos de la hoja usan
+`TradeInput` (`BasicTextField`, texto blanco explícito), no `OutlinedTextField`: en la hoja el
+texto salía invisible sobre `InputBg`. Mercado calcula la vista previa con el precio de
+referencia y al enviar cada broker toma su ticker; límite envía el precio del campo a todos
+los brokers.
 
 ---
 
@@ -276,11 +297,15 @@ El chart conserva su propietario `CHART` únicamente mientras su destino está a
 `STARTED`: minimizar la app o salir del detalle lo libera; al volver lo adquiere otra vez. Si la
 Trading Zone mantiene un propietario `FULL`, la sesión compartida sigue sus reglas normales.
 
-El botón `+` abre una hoja local con datos ya cargados; no hace una llamada de red al abrirse.
-Los brokers sin key o sin el par quedan deshabilitados con el motivo visible. Margen × leverage
-se convierte con `TradeForms` y la cantidad visible con `TradeSizing`; el envío de LONG/SHORT
-usa la confirmación común y `TradeSession.openMarket`. Broker, leverage y margen se guardan en
-preferencias locales; DRY-RUN nunca se persiste.
+El `+` del tag de precio abre una hoja local con datos ya cargados; no hace una llamada de red
+al abrirse. Tocar el tag de precio muestra un segmento `+` pegado a su izquierda y ese
+segmento abre la hoja. Los brokers sin key o sin el par quedan deshabilitados con el motivo
+visible. Se pueden seleccionar varios brokers: comparten margen y apalancamiento, y cada uno
+calcula su cantidad con `TradeSizing`. Mercado o límite, una sola confirmación y un único
+`sendBatch`; el enlace `Órdenes y posiciones →` cierra la hoja y abre la Trading Zone.
+La hoja también puede cambiar DRY-RUN/REAL: apagar DRY-RUN pide confirmación y el cambio
+afecta a toda la sesión, nunca se persiste. Broker(es), leverage, margen y modo de margen se
+guardan en preferencias locales; DRY-RUN nunca se persiste.
 
 Las posiciones del broker en el chart usan el precio visible para PnL y conservan el ajuste que
 reporta el broker en su mark price. TP/SL se dibujan punteados. Los chips TP/SL proponen un nivel
@@ -292,7 +317,7 @@ Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posici
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **166 tests de la mesa** (de 345 totales en la suite, última verificación 2026-11-24).
+Todos en JVM, sin Robolectric. **175 tests de la mesa** (de 351 totales en la suite, última verificación 2026-11-28).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -309,7 +334,7 @@ Todos en JVM, sin Robolectric. **166 tests de la mesa** (de 345 totales en la su
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
 | `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 5 / 2 | Neto, tamaño, nocional |
-| `domain.TradeQuickOrderTest` | 5 | PnL vivo, cantidad/tamaño, símbolos y disponibilidad segura de BE |
+| `domain.TradeQuickOrderTest` | 8 | PnL vivo, cantidad/tamaño, símbolos, BE y órdenes rápidas multi-broker |
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
@@ -353,6 +378,10 @@ Recetas útiles:
 - **Probar una escritura sin plata**: con DRY-RUN encendido, tamaño `5` y `LONG` en el lote,
   `ENVIAR TODAS (1)` → confirmar. Debe quedar `DRY-RUN: no se envio nada` +
   `simulada (no enviada)` y aparecer `OK  DRY-RUN LONG … (no enviado)` en `trades.log`.
+- **Probar la orden rápida del chart**: abre un par, toca el tag de precio y el `+` pegado;
+  elige dos brokers con key, margen `10`, `10x` y mercado. La confirmación debe mostrar una
+  fila por broker y aviso DRY-RUN. Enviar no llega al broker y la barra muestra una línea por
+  broker. No pruebes REAL contra un broker.
 - **Volver a dejar el teléfono limpio**: el deck debe quedar con `BTC_USDT` y `ETH_USDT`, sin
   tarjetas de prueba; apaga `svc power stayon false` al terminar.
 - **Pantalla trabada / registro de la orden**: `trades.log` es la primera fuente. Si el log

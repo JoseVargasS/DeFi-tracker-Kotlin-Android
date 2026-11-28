@@ -5,6 +5,7 @@ import com.defitracker.app.tradedesk.domain.model.MarketContract
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TradeQuickOrderTest {
@@ -45,5 +46,60 @@ class TradeQuickOrderTest {
         assertNotNull(TradeTpsl.breakEvenPrice(position("LONG", 1.0), true))
         assertNull(TradeTpsl.breakEvenPrice(position("LONG", 0.0), true))
         assertNull(TradeTpsl.breakEvenPrice(position("LONG", 1.0).copy(fee = 1_000.0), true))
+    }
+
+    @Test fun `orden rapida arma un item por broker con el mismo margen`() {
+        val items = QuickOrderForms.items(
+            brokers = listOf(TradeBrokers.MEXC, TradeBrokers.BITUNIX, TradeBrokers.BINGX),
+            symbol = "BTCUSDT",
+            side = "LONG",
+            leverage = "10",
+            margin = "25",
+            marginMode = "Aislado",
+            limitPrice = null
+        )
+        assertEquals(3, items.size)
+        assertEquals("BTC_USDT", items[0].symbol)
+        assertEquals("BTCUSDT", items[1].symbol)
+        assertEquals("BTC-USDT", items[2].symbol)
+        assertEquals(0, items[0].index)
+        assertEquals(1, items[1].index)
+        assertEquals(2, items[2].index)
+        assertEquals(250.0, items[0].form.notional, 0.0)
+        assertEquals(250.0, items[1].form.notional, 0.0)
+        assertEquals(250.0, items[2].form.notional, 0.0)
+        assertEquals(10, items[0].form.lev)
+        assertEquals(1, items[0].form.openType)
+        assertNull(items[0].form.price)
+    }
+
+    @Test fun `orden rapida en limite lleva el precio y el modo cruzado`() {
+        val items = QuickOrderForms.items(
+            brokers = listOf(TradeBrokers.MEXC),
+            symbol = "BTCUSDT",
+            side = "SHORT",
+            leverage = "5",
+            margin = "10",
+            marginMode = "Cruzado",
+            limitPrice = 59_000.0
+        )
+        assertEquals(1, items.size)
+        assertEquals("SHORT", items[0].side)
+        assertEquals(59_000.0, items[0].form.price!!, 0.0)
+        assertEquals(2, items[0].form.openType)
+        assertEquals("Cruzado", items[0].form.marginMode)
+    }
+
+    @Test fun `orden rapida ignora brokers con formulario invalido`() {
+        val items = QuickOrderForms.items(
+            brokers = listOf(TradeBrokers.MEXC, TradeBrokers.BITUNIX),
+            symbol = "BTCUSDT",
+            side = "LONG",
+            leverage = "0",
+            margin = "10",
+            marginMode = "Aislado",
+            limitPrice = null
+        )
+        assertTrue(items.isEmpty())
     }
 }

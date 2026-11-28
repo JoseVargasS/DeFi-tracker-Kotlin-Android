@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -30,7 +31,8 @@ import com.defitracker.app.ui.theme.TextGray
 data class PillOption(
     val title: String,
     val selected: Boolean,
-    val onToggle: () -> Unit
+    val onToggle: () -> Unit,
+    val enabled: Boolean = true
 )
 
 @Composable
@@ -45,25 +47,29 @@ fun PillGrid(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 row.forEach { opt ->
+                    // el seleccionado se ve seleccionado aunque este deshabilitado:
+                    // si no, no se distingue cual es el valor vigente
+                    val activo = opt.selected
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (opt.selected) Color.Transparent else CardBg)
+                            .background(if (activo) Color.Transparent else CardBg)
                             .border(
                                 0.5.dp,
-                                if (opt.selected) Color.White else Color.Transparent,
+                                if (activo) Color.White else Color.Transparent,
                                 RoundedCornerShape(8.dp)
                             )
-                            .clickable(onClick = opt.onToggle)
+                            .clickable(enabled = opt.enabled) { opt.onToggle() }
+                            .alpha(if (opt.enabled) 1f else 0.45f)
                             .padding(vertical = 12.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = opt.title,
-                            color = if (opt.selected) Color.White else TextGray,
+                            color = if (activo) Color.White else TextGray,
                             fontSize = 13.sp,
-                            fontWeight = if (opt.selected) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center

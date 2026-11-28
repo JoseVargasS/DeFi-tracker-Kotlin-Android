@@ -192,6 +192,12 @@ without scrolling; do not grow them back into two-line rows.
   hidden while a chart drawing/measurement tool is active. Broker position levels use
   green/red chart tokens and compact right-edge TP/SL/BE chips; they must not intercept gestures
   in Measure/FIBO/DRAW/LONG/SHORT modes or merge with local planned-position drawings.
+- The quick-order sheet follows the trade card rules: numeric fields are `TradeInput`
+  (`BasicTextField`, `34.dp`, white text — an `OutlinedTextField` renders its value invisible
+  over `InputBg`), segments are `PillGrid`, and DRY-RUN/REAL is a small `40x22.dp` toggle
+  (`Box` + thumb): the Material `Switch` cannot go below its 48 dp touch target and covers the
+  header text. Disabled pills still show the selected one; they only dim.
+
 ---
 
 ## 8. Check list before shipping a UI change

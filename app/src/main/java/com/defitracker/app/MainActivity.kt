@@ -35,6 +35,7 @@ import com.defitracker.app.presentation.crypto_list.CryptoListScreen
 import androidx.compose.ui.res.painterResource
 import com.defitracker.app.presentation.wallet.WalletScreen
 import com.defitracker.app.presentation.transactions.TransactionsScreen
+import com.defitracker.app.tradedesk.ui.LocalOpenTradeDesk
 import com.defitracker.app.tradedesk.ui.TradeScreen
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.DeFiTrackerTheme
@@ -293,9 +294,11 @@ fun Navigation(navController: androidx.navigation.NavHostController) {
                 }
             )
         ) {
-            CryptoDetailScreen(
-                onBack = { navController.popBackStack() }
-            )
+            CompositionLocalProvider(
+                LocalOpenTradeDesk provides { navController.navigate(Screen.Trade.route) }
+            ) {
+                CryptoDetailScreen(onBack = { navController.popBackStack() })
+            }
         }
     }
 }
