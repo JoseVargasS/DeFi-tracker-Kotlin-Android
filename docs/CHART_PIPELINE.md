@@ -359,21 +359,25 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   `setViewPortOffsets`, and passing `contentBottom()` there collapses the rect.
 - **`updateLastCandleInPlace` / `updateLastMAInPlace`** — index arithmetic on live datasets.
 - **`SmcOverlayRenderer` mitigated zones** — filled/mitigated zones must stay **hidden**
-  (explicit user requirement). Only active zones are drawn, with a side-coloured dashed border,
-  a stronger fill on the order block than on the FVG, and a dark chip tag at the **end** of the
-  block (`OB·<TF>` in the side colour, `FVG·<TF>` in neutral grey) so the prefix is readable over
-  the candles; the right side reserves the axis-price column (the axis labels are painted after
-  the SMC and used to cover the chip) and when the chip does not fit it is dropped instead of
-  being stacked on the bottom.
+  (explicit user requirement). Only active zones are drawn, with a side-coloured dashed border
+  and a stronger fill on the order block than on the FVG. A zone without confluence keeps its
+  dark chip (`OB·<TF>` in the side colour, `FVG·<TF>` in neutral grey), anchored to the **right
+  edge of its own box** before the reserved axis-price column; when it does not fit it is dropped
+  instead of being stacked on the bottom.
+- **One SMC label per confluence group** — a zone covered by a confluence band does not repeat
+  its own chip. FVG bands keep the existing composite text (`FVG·<TF>+…`) to the right of the
+  band. Each OB confluence band gets one dark chip anchored to the band's right edge, with the
+  chart TF and the higher TFs (`OB·5m+1h`) and the side colour of its own order block (matched
+  by `startIdx`, then by price overlap). Zone chips and OB-band chips share the same collision
+  list, so they never overlap each other.
 - **OB multi-TF** — the higher TFs (up to 5) are fetched when the OB layer is on, not only for
   the FVG. `detectObConfluenceMultiTF` looks for an order block of a higher TF that overlaps a
   live OB of the chart: the overlap is drawn as a grey band under the box (same idea as the FVG
-  confluence) and the chip tag carries those TFs (`OB·5m+1h`). A higher-TF OB that touches none
-  of your OB is not drawn: it has no candle index in this chart, so there is nowhere to put it.
-  No level is clamped to the pane edge either: a BOS/CHoCH, EQH/EQL or liquidity level whose
-  price is outside the visible range is not drawn (a line glued to the border reads as a level
-  that is not there), and every liquidity line that is drawn carries its tag — when the tag
-  does not fit, the line is dropped too.
+  confluence). A higher-TF OB that touches none of your OB is not drawn: it has no candle index
+  in this chart, so there is nowhere to put it. No level is clamped to the pane edge either: a
+  BOS/CHoCH, EQH/EQL or liquidity level whose price is outside the visible range is not drawn (a
+  line glued to the border reads as a level that is not there), and every liquidity line that is
+  drawn carries its tag — when the tag does not fit, the line is dropped too.
 - **`IndicatorTail` key/state** — a false cache hit shows a stuck indicator until close.
 - **The measure tool (`rangeSelection`)** — it is stored by candle index, so it survives a
   new candle (the last one) but dies when the window rolls (the first candle changes),
@@ -385,7 +389,10 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   `ACTION_DOWN` initializes pan/zoom state first. Broker TP/SL/BE chips and level drags are
   hit-tested before pan and call only `TradeSession` through `TradeViewModel`. Dragging stages
   a preview; the 8 s confirmation bar is required before any risk write and warns that these
-  writes reach the broker even in DRY-RUN.
+  first. Broker TP/SL/BE chips and level drags are hit-tested before pan and call only
+  `TradeSession` through `TradeViewModel`. Dragging stages a preview; the 8 s confirmation bar
+  is required before any risk write and warns that these writes reach the broker even in
+  DRY-RUN.
 - **Chart ownership of `TradeSession`** uses a unique owner token in `DisposableEffect` and
   `CHART` mode. Account/catalog jobs are shared with Trading Zone, and no chart jobs start
   without a broker key. Positions/stops keep the 3 s cadence; BingX open orders retain their

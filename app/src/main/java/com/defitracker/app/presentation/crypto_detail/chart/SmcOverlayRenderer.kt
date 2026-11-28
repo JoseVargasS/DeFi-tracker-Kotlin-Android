@@ -150,27 +150,28 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 val midY = (yTagRect.top + yTagRect.bottom) / 2f
                 canvas.drawLine(yTagRect.left, midY, yTagRect.right, midY, smcEqLinePaint)
             }
-            val tagPrefix = if (z.kind == SmcZoneKind.FVG) "FVG" else "OB"
-            // OB que pisa un OB de otro TF: el tag lleva los TF, igual que el FVG
-            val confTfs = if (z.kind == SmcZoneKind.ORDER_BLOCK) {
-                smc.obConfluence
-                    .filter { min(it.top, z.top) > max(it.bottom, z.bottom) }
-                    .flatMap { it.tfs }
-                    .toSet()
+            // una banda de confluencia ya resume el grupo con su tag: la zona no repite chip
+            val covered = if (z.kind == SmcZoneKind.FVG) {
+                smc.confluence.any { b ->
+                    z.startIdx >= b.startIdx && z.endIdx <= b.endIdx &&
+                        min(b.top, z.top) > max(b.bottom, z.bottom)
+                }
             } else {
-                emptySet()
+                smc.obConfluence.any { b -> min(b.top, z.top) > max(b.bottom, z.bottom) }
             }
-            val tag = "$tagPrefix·${stateRef.value.selectedInterval}" +
-                sortTfsForTag(confTfs).joinToString("") { "+$it" }
+            if (covered) return@forEach
+            val tagPrefix = if (z.kind == SmcZoneKind.FVG) "FVG" else "OB"
+            val tag = "$tagPrefix·${stateRef.value.selectedInterval}"
             val tagPaint = when {
                 z.kind == SmcZoneKind.ORDER_BLOCK && z.bullish -> smcObBullTagPaint
                 z.kind == SmcZoneKind.ORDER_BLOCK -> smcObBearTagPaint
                 else -> smcFvgTagPaint
             }
-            // chip al final del bloque, a la izquierda de los precios del eje (se pintan despues)
+            // chip pegado al borde derecho de su caja, a la izquierda de los precios del eje
             val tw = tagPaint.measureText(tag) + 14f
             val th = tagPaint.textSize + 8f
-            val lx = (contentRight - AXIS_LABEL_RESERVE_DP * density - tw).coerceAtLeast(contentLeft)
+            val boxRight = min(xe[0], contentRight - AXIS_LABEL_RESERVE_DP * density)
+            val lx = (boxRight - tw - 4f).coerceAtLeast(contentLeft)
             if (lx + tw > contentRight) return@forEach
             var ly = (yTagRect.top + 2f).coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
             // baja solo mientras choque con otro chip; si ya no cabe, no se dibuja
@@ -180,6 +181,45 @@ internal fun PriceCombinedChart.drawSmcForeground(
             yTagRect.set(lx, ly, lx + tw, ly + th)
             canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
             canvas.drawText(tag, lx + 7f, ly + th - 6f, tagPaint)
+        }
+
+        // un chip por banda de OB: el tag agrupa el grupo y no se repite por cada caja
+        if (smcPrefs.smcOrderBlocks) {
+            smc.obConfluence.forEach { band ->
+                val top = floatArrayOf(0f, band.top.toFloat())
+                trans.pointValuesToPixel(top)
+                val bot = floatArrayOf(0f, band.bottom.toFloat())
+                trans.pointValuesToPixel(bot)
+                val xs = floatArrayOf(band.startIdx.toFloat(), 0f)
+                trans.pointValuesToPixel(xs)
+                val xe = floatArrayOf(band.endIdx.toFloat(), 0f)
+                trans.pointValuesToPixel(xe)
+                if (xe[0] < contentLeft || xs[0] > contentRight) return@forEach
+                // lado del OB propio que pisa la banda
+                val own = smc.zones.firstOrNull {
+                    it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated && it.startIdx == band.startIdx
+                } ?: smc.zones.firstOrNull {
+                    it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated &&
+                        min(it.top, band.top) > max(it.bottom, band.bottom)
+                }
+                val tagPaint = if (own?.bullish == true) smcObBullTagPaint else smcObBearTagPaint
+                val tag = "OB·${stateRef.value.selectedInterval}" +
+                    sortTfsForTag(band.tfs).joinToString("") { "+$it" }
+                val tw = tagPaint.measureText(tag) + 14f
+                val th = tagPaint.textSize + 8f
+                // pegado al borde derecho de la banda, no en una columna fija
+                val boxRight = min(xe[0], contentRight - AXIS_LABEL_RESERVE_DP * density)
+                val lx = (boxRight - tw - 4f).coerceAtLeast(contentLeft)
+                if (lx + tw > contentRight) return@forEach
+                var ly = (min(top[1], bot[1]) + 2f)
+                    .coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
+                while (placedTags.any { it.intersects(lx, ly, lx + tw, ly + th + 2f) }) ly += th + 2f
+                if (ly + th > contentBottom) return@forEach
+                placedTags += RectF(lx, ly, lx + tw, ly + th)
+                yTagRect.set(lx, ly, lx + tw, ly + th)
+                canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
+                canvas.drawText(tag, lx + 7f, ly + th - 6f, tagPaint)
+            }
         }
     }
 
