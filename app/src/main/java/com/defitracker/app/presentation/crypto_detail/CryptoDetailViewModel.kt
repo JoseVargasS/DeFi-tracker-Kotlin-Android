@@ -317,6 +317,23 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         }
         rows.forEach { takerCache[it.timeMs] = it.buy to it.sell }
         if (takerCache.isEmpty()) return
+        val series = takerSeries(candles) ?: return
+        val (buy, sell) = series
+        if (_state.value.selectedInterval == interval) {
+            val delta = calculateVolDelta(buy, sell)
+            _state.value = _state.value.copy(
+                takerBuy = buy,
+                takerSell = sell,
+                volDelta = delta,
+                takerRevision = _state.value.takerRevision + 1
+            )
+            rememberTakerSnapshot(interval, buy, sell, delta, _state.value.takerRevision)
+        }
+    }
+
+    // buy/sell del taker por indice de vela; null si el cache no cubre ninguna vela
+    private fun takerSeries(candles: List<CandleData>): Pair<List<Pair<Long, Double>>, List<Pair<Long, Double>>>? {
+        if (takerCache.isEmpty()) return null
         val buy = ArrayList<Pair<Long, Double>>(candles.size)
         val sell = ArrayList<Pair<Long, Double>>(candles.size)
         candles.forEachIndexed { i, c ->
@@ -324,16 +341,27 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             buy.add(i.toLong() to q.first)
             sell.add(i.toLong() to q.second)
         }
-        if (buy.isNotEmpty() && _state.value.selectedInterval == interval) {
-            val deltaSeries = calculateVolDelta(buy, sell)
-            _state.value = _state.value.copy(
-                takerBuy = buy,
-                takerSell = sell,
-                volDelta = deltaSeries.delta,
-                volDeltaMa = deltaSeries.average,
-                takerRevision = _state.value.takerRevision + 1
-            )
-            rememberTakerSnapshot(interval, buy, sell, deltaSeries, _state.value.takerRevision)
+        return if (buy.isEmpty()) null else buy to sell
+    }
+
+    // la pagina que se prependea necesita sus propias barras de delta; sin esto la
+    // mitad izquierda del subchart queda vacia. Pide de 500 en 500 (tope de Binance).
+    private suspend fun backfillTaker(firstTimeMs: Long, pageSize: Int, interval: String) {
+        if (!_prefs.value.takerVisible && !_prefs.value.volDeltaVisible) return
+        if (takerCacheKey != "$symbol-$interval") return
+        val earliest = takerCache.keys.minOrNull() ?: return
+        var since = firstTimeMs
+        var left = pageSize
+        var pages = 0
+        while (since < earliest && left > 0 && pages < TAKER_BACKFILL_PAGES) {
+            val limit = left.coerceAtMost(500)
+            val rows = repository.getTakerVolumes(symbol, interval, source, limit, since)
+            if (rows.isEmpty()) return
+            rows.forEach { takerCache[it.timeMs] = it.buy to it.sell }
+            left -= rows.size
+            since = rows.maxOf { it.timeMs } + 1L
+            pages++
+            if (rows.size < limit) return
         }
     }
     fun toggleRsiDiv() {
@@ -415,7 +443,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         val takerBuy: List<Pair<Long, Double>>,
         val takerSell: List<Pair<Long, Double>>,
         val volDelta: List<Pair<Long, Double>>,
-        val volDeltaMa: List<Pair<Long, Double>>,
         val takerRevision: Int
     )
 
@@ -447,7 +474,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             takerBuy = state.takerBuy,
             takerSell = state.takerSell,
             volDelta = state.volDelta,
-            volDeltaMa = state.volDeltaMa,
             takerRevision = state.takerRevision
         )
     }
@@ -457,7 +483,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         interval: String,
         buy: List<Pair<Long, Double>>,
         sell: List<Pair<Long, Double>>,
-        deltaSeries: VolDeltaSeries,
+        volDelta: List<Pair<Long, Double>>,
         revision: Int
     ) {
         val key = chartSnapshotKey(interval)
@@ -465,8 +491,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         chartSnapshots[key] = cached.copy(
             takerBuy = buy,
             takerSell = sell,
-            volDelta = deltaSeries.delta,
-            volDeltaMa = deltaSeries.average,
+            volDelta = volDelta,
             takerRevision = revision
         )
     }
@@ -1243,7 +1268,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 takerBuy = cachedSnapshot?.takerBuy ?: emptyList(),
                 takerSell = cachedSnapshot?.takerSell ?: emptyList(),
                 volDelta = cachedSnapshot?.volDelta ?: emptyList(),
-                volDeltaMa = cachedSnapshot?.volDeltaMa ?: emptyList(),
                 takerRevision = cachedSnapshot?.takerRevision ?: 0
             )
             try {
@@ -1272,7 +1296,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                         takerBuy = cachedSnapshot.takerBuy,
                         takerSell = cachedSnapshot.takerSell,
                         volDelta = cachedSnapshot.volDelta,
-                        volDeltaMa = cachedSnapshot.volDeltaMa,
                         takerRevision = cachedSnapshot.takerRevision
                     )
                 }
@@ -1538,16 +1561,18 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     overlaySmcConfluence(comp.smc)?.let { comp.copy(smc = it) } ?: comp
                 }
                 if (gen != chartGen || _state.value.selectedInterval != interval) return@launch
-                // el taker va por indice de vela: al prependear todos corren
+                // la pagina nueva trae sus propias velas: sin su taker el delta queda a medias
                 val shift = candles.size - before0.size
-                val buy = _state.value.takerBuy.map { (i, v) -> (i + shift) to v }
-                val sell = _state.value.takerSell.map { (i, v) -> (i + shift) to v }
-                val deltaSeries = calculateVolDelta(buy, sell)
+                backfillTaker(older.first().time, shift, interval)
+                if (gen != chartGen || _state.value.selectedInterval != interval) return@launch
+                // el taker va por indice de vela: se rearma desde el cache (ya con la pagina nueva)
+                val series = takerSeries(candles)
+                val buy = series?.first ?: emptyList()
+                val sell = series?.second ?: emptyList()
                 _state.value = _state.value.withComputation(chartData).copy(
                     takerBuy = buy,
                     takerSell = sell,
-                    volDelta = deltaSeries.delta,
-                    volDeltaMa = deltaSeries.average,
+                    volDelta = calculateVolDelta(buy, sell),
                     takerRevision = _state.value.takerRevision,
                     prependedCount = shift,
                     prependSeq = _state.value.prependSeq + 1
@@ -1903,6 +1928,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         const val ANALYSIS_TF_TTL_MS = 300_000L
         // scroll hacia atras: una pagina por gesto, sin ametrallar al exchange
         const val OLDER_PAGE_COOLDOWN_MS = 1_200L
+        // tope de paginas de taker (500 c/u) al rellenar una pagina prependeda
+        const val TAKER_BACKFILL_PAGES = 8
     }
 
 }
@@ -1926,7 +1953,6 @@ data class CryptoDetailState(
     val takerBuy: List<Pair<Long, Double>> = emptyList(),
     val takerSell: List<Pair<Long, Double>> = emptyList(),
     val volDelta: List<Pair<Long, Double>> = emptyList(),
-    val volDeltaMa: List<Pair<Long, Double>> = emptyList(),
     val takerRevision: Int = 0,
     val smc: SmcData = SmcData(),
     val rsiDiv: List<RsiDiv> = emptyList(),

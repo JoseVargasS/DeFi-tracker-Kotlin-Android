@@ -7,27 +7,23 @@ import org.junit.Test
 class VolDeltaCalcTest {
     @Test
     fun deltaIsBuyMinusSellAndKeepsCandleIndices() {
-        val series = calculateVolDelta(
+        val delta = calculateVolDelta(
             buy = listOf(2L to 8.0, 4L to 3.0),
             sell = listOf(2L to 5.0, 4L to 7.0)
         )
 
-        assertEquals(listOf(2L to 3.0, 4L to -4.0), series.delta)
-        assertTrue(series.average.isEmpty())
+        assertEquals(listOf(2L to 3.0, 4L to -4.0), delta)
     }
 
     @Test
-    fun averageStartsAfterTwentyContiguousBarsAndResetsAcrossGaps() {
-        val buy = (0L..19L).map { it to 3.0 }
-        val sell = (0L..19L).map { it to 1.0 }
-        val firstWindow = calculateVolDelta(buy, sell)
+    fun withoutTakerThereAreNoBars() {
+        assertTrue(calculateVolDelta(emptyList(), emptyList()).isEmpty())
+    }
 
-        assertEquals(listOf(19L to 2.0), firstWindow.average)
+    @Test
+    fun aCandleMissingOnOneSideStillCounts() {
+        val delta = calculateVolDelta(buy = listOf(3L to 5.0), sell = emptyList())
 
-        val withGap = calculateVolDelta(
-            buy = (0L..19L).filter { it != 10L }.map { it to 3.0 },
-            sell = (0L..19L).filter { it != 10L }.map { it to 1.0 }
-        )
-        assertTrue(withGap.average.isEmpty())
+        assertEquals(listOf(3L to 5.0), delta)
     }
 }

@@ -286,9 +286,15 @@ See `docs/DATA_SOURCES.md` §6.
 
 `Vol Delta` is an alternate view in the same subchart slot as `C/V Taker`; the two
 preferences are mutually exclusive. It derives `buy - sell` from the already cached taker
-series, draws positive/negative bars around zero, and overlays a 20-bar SMA. It does not
-add a request or run on the 2 s price tick; it recalculates only when the taker data is
-synced, and its series is included in the chart snapshot for warm restore.
+series and draws positive/negative bars around zero, one bar per candle that has taker data.
+It has no moving average. It does not add a request or run on the 2 s price tick; it
+recalculates only when the taker data is synced, and its series is included in the chart
+snapshot for warm restore.
+
+When `loadOlderHistory` prepends a page, that page has no taker in the cache yet, so the
+left half of the subchart would have no bars. `backfillTaker` requests the missing range
+(Binance Futures, 500 per call, up to 8 pages) and rebuilds `buy/sell/volDelta` for every
+candle; if the request fails the prepend still happens and the next gesture retries.
 
 ### 4.9 Early divergences expire
 

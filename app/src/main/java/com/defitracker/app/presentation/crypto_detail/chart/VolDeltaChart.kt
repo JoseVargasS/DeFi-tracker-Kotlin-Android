@@ -23,9 +23,6 @@ import com.github.mikephil.charting.data.BarData
 import com.github.mikephil.charting.data.BarDataSet
 import com.github.mikephil.charting.data.BarEntry
 import com.github.mikephil.charting.data.CombinedData
-import com.github.mikephil.charting.data.Entry
-import com.github.mikephil.charting.data.LineData
-import com.github.mikephil.charting.data.LineDataSet
 import com.github.mikephil.charting.formatter.ValueFormatter
 import java.util.Locale
 
@@ -58,11 +55,6 @@ fun VolDeltaChart(
                     textSize = context.resources.displayMetrics.density * 8f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
                 }
-                private val averagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = GraphicsColor.parseColor(ChartColors.ORANGE_HEX)
-                    textSize = context.resources.displayMetrics.density * 8f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                }
                 private val panForwarder = SubPanForwarder()
 
                 override fun onTouchEvent(event: android.view.MotionEvent?): Boolean =
@@ -84,8 +76,6 @@ fun VolDeltaChart(
                     val highlightIndex = highlighted?.firstOrNull()?.x?.toInt()
                     val delta = highlightIndex?.let { current.volDelta.getValueAtCandleIndex(it) }
                         ?: current.volDelta.lastOrNull()?.second
-                    val average = highlightIndex?.let { current.volDeltaMa.getValueAtCandleIndex(it) }
-                        ?: current.volDeltaMa.lastOrNull()?.second
                     if (delta == null) {
                         canvas.drawText("Sin datos taker en este TF/par", x, y, labelPaint)
                         return
@@ -94,11 +84,6 @@ fun VolDeltaChart(
                     val deltaText = "Delta($base) ${formatVolDelta(delta)}  "
                     val deltaPaint = if (delta >= 0.0) deltaPositivePaint else deltaNegativePaint
                     canvas.drawText(deltaText, x, y, deltaPaint)
-                    x += deltaPaint.measureText(deltaText)
-                    if (average != null) {
-                        val averageText = "Delta MA ${formatVolDelta(average)}  "
-                        canvas.drawText(averageText, x, y, averagePaint)
-                    }
                 }
             }.apply {
                 setupCommonChartParams()
@@ -107,7 +92,7 @@ fun VolDeltaChart(
                 setScaleEnabled(true)
                 isScaleYEnabled = false
                 setPinchZoom(false)
-                drawOrder = arrayOf(CombinedChart.DrawOrder.BAR, CombinedChart.DrawOrder.LINE)
+                drawOrder = arrayOf(CombinedChart.DrawOrder.BAR)
                 axisLeft.apply {
                     setLabelCount(3, true)
                     setPosition(YAxis.YAxisLabelPosition.INSIDE_CHART)
@@ -153,19 +138,7 @@ fun VolDeltaChart(
                         isHighlightEnabled = true
                     })
                 }
-                val combined = CombinedData()
-                combined.setData(bars)
-                if (state.volDeltaMa.isNotEmpty()) {
-                    val average = state.volDeltaMa.map { Entry(it.first.toFloat(), it.second.toFloat()) }
-                    combined.setData(LineData(LineDataSet(average, "Delta MA").apply {
-                        color = GraphicsColor.parseColor(ChartColors.ORANGE_HEX)
-                        lineWidth = 1f
-                        setDrawCircles(false)
-                        setDrawValues(false)
-                        isHighlightEnabled = true
-                    }))
-                }
-                chart.data = combined
+                chart.data = CombinedData().apply { setData(bars) }
                 lastDeltaDataKey.value = dataKey
             }
 
