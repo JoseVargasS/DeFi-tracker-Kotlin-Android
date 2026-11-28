@@ -60,6 +60,8 @@ data class SmcData(
     val eqLevels: List<SmcEqLevel> = emptyList(),
     val premium: SmcPremiumRange? = null,
     val confluence: List<SmcConfluenceBand> = emptyList(),
+    // OB del chart que pisan un OB de otro TF: se superponen y el tag lleva los TF
+    val obConfluence: List<SmcConfluenceBand> = emptyList(),
     val liquidity: List<SmcLiqLevel> = emptyList()
 )
 
@@ -522,9 +524,39 @@ fun detectFvgConfluenceMultiTF(
     return mergeConfluenceBands(markObOverlap(bands, ownFvg))
 }
 
+// OBs de otro TF que pisan tus OB = bandas superpuestas, misma idea que el FVG
+fun detectObConfluenceMultiTF(
+    ownOb: List<SmcZone>,
+    higher: Map<String, List<CandleData>>
+): List<SmcConfluenceBand> {
+    val mine = ownOb.filter { it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated }
+    if (mine.isEmpty() || higher.isEmpty()) return emptyList()
+    val bands = ArrayList<SmcConfluenceBand>()
+    higher.forEach { (label, candles) ->
+        if (candles.size < 8) return@forEach
+        orderBlocksOf(candles).filter { !it.mitigated }.forEach { z ->
+            // el precio es absoluto, no hay que mapear tiempo
+            mine.forEach { m ->
+                val top = min(z.top, m.top)
+                val bottom = max(z.bottom, m.bottom)
+                if (top > bottom) {
+                    bands.add(SmcConfluenceBand(top, bottom, m.startIdx, m.endIdx, setOf(label)))
+                }
+            }
+        }
+    }
+    return mergeConfluenceBands(bands)
+}
+
+// solo lo que hace falta para los OB: swings -> estructura -> bloques
+private fun orderBlocksOf(candles: List<CandleData>): List<SmcZone> {
+    if (candles.size < SMC_SWING_LOOKBACK * 2 + 3) return emptyList()
+    val swings = detectSwings(candles)
+    return detectOrderBlocks(candles, detectStructure(candles, swings))
+}
+
 // marca las bandas que ademas pisan un OB vigente
-private fun markObOverlap(bands: List<SmcConfluenceBand>, zones: List<SmcZone>): List<SmcConfluenceBand> {
-    val obs = zones.filter { it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated }
+private fun markObOverlap(bands: List<SmcConfluenceBand>, zones: List<SmcZone>): List<SmcConfluenceBand> {    val obs = zones.filter { it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated }
     if (obs.isEmpty()) return bands
     return bands.map { b ->
         if (!b.hasOb && obs.any { o -> min(o.top, b.top) > max(o.bottom, b.bottom) }) b.copy(hasOb = true) else b

@@ -188,35 +188,41 @@ internal class PriceCombinedChart(
     internal val drawTriPath = android.graphics.Path()
     // SMC tenue, las velas mandan (alfas bajos, labels chicos)
     val smcObBullPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(42, 38, 166, 154)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BULL_HEX)
+        alpha = ChartColors.SMC_OB_FILL_ALPHA
         style = Paint.Style.FILL
     }
     val smcObBearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(42, 239, 83, 80)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BEAR_HEX)
+        alpha = ChartColors.SMC_OB_FILL_ALPHA
         style = Paint.Style.FILL
     }
     val smcFvgBullPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(32, 38, 166, 154)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BULL_HEX)
+        alpha = ChartColors.SMC_FVG_FILL_ALPHA
         style = Paint.Style.FILL
     }
     val smcFvgBearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(32, 239, 83, 80)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BEAR_HEX)
+        alpha = ChartColors.SMC_FVG_FILL_ALPHA
         style = Paint.Style.FILL
     }
     // bordes punteados del color del lado para leer las cajas
     val smcObBullEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(120, 38, 166, 154)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BULL_HEX)
+        alpha = ChartColors.SMC_OB_EDGE_ALPHA
         strokeWidth = 1.4f
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        pathEffect = DashPathEffect(floatArrayOf(0.5f, 6f), 0f)
+        pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
     }
     val smcObBearEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(120, 239, 83, 80)
+        color = GraphicsColor.parseColor(ChartColors.SMC_BEAR_HEX)
+        alpha = ChartColors.SMC_OB_EDGE_ALPHA
         strokeWidth = 1.4f
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        pathEffect = DashPathEffect(floatArrayOf(0.5f, 6f), 0f)
+        pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
     }
     val smcBullLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GraphicsColor.argb(255, 14, 203, 129)
@@ -242,9 +248,20 @@ internal class PriceCombinedChart(
         textAlign = Paint.Align.LEFT
         setShadowLayer(3f, 0f, 1f, GraphicsColor.argb(220, 0, 0, 0))
     }
+    // tag de zona: OB con el color del lado, FVG en gris neutro
+    val smcObBullTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = GraphicsColor.parseColor(ChartColors.SMC_BULL_HEX)
+        textSize = 22f
+        textAlign = Paint.Align.LEFT
+    }
+    val smcObBearTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = GraphicsColor.parseColor(ChartColors.SMC_BEAR_HEX)
+        textSize = 22f
+        textAlign = Paint.Align.LEFT
+    }
     val smcFvgTagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = GraphicsColor.argb(170, 173, 177, 184)
-        textSize = 18f
+        color = GraphicsColor.argb(235, 189, 193, 200)
+        textSize = 22f
         textAlign = Paint.Align.LEFT
     }
     val smcChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

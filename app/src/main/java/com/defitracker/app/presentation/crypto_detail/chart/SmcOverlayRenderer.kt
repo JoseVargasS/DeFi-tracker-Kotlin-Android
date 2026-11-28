@@ -10,6 +10,9 @@ import com.defitracker.app.ui.theme.ChartColors
 import android.graphics.Canvas
 import com.defitracker.app.presentation.crypto_detail.*
 
+// ancho reservado a la derecha para los precios del eje (se pintan despues del SMC y lo tapaban)
+private const val AXIS_LABEL_RESERVE_DP = 52f
+
 internal fun PriceCombinedChart.drawSmcBackground(
     canvas: Canvas,
     candles: List<CandleData>,
@@ -83,7 +86,29 @@ internal fun PriceCombinedChart.drawSmcForeground(
     canvas.clipRect(contentLeft, contentTop, contentRight, contentBottom)
     try {
     if (smcPrefs.smcOrderBlocks || smcPrefs.smcFvg) {
-        var lastZoneTagY = Float.NEGATIVE_INFINITY
+        // OB de otro TF que pisa tu OB: banda gris debajo de la caja (se superpone, igual que el FVG)
+        if (smcPrefs.smcOrderBlocks) {
+            smc.obConfluence.forEach { band ->
+                val top = floatArrayOf(0f, band.top.toFloat())
+                trans.pointValuesToPixel(top)
+                val bot = floatArrayOf(0f, band.bottom.toFloat())
+                trans.pointValuesToPixel(bot)
+                val xs = floatArrayOf(band.startIdx.toFloat(), 0f)
+                trans.pointValuesToPixel(xs)
+                val xe = floatArrayOf(band.endIdx.toFloat(), 0f)
+                trans.pointValuesToPixel(xe)
+                if (xe[0] < contentLeft || xs[0] > contentRight) return@forEach
+                yTagRect.set(
+                    xs[0].coerceIn(contentLeft, contentRight),
+                    min(top[1], bot[1]),
+                    xe[0].coerceIn(contentLeft, contentRight),
+                    max(top[1], bot[1])
+                )
+                canvas.drawRect(yTagRect, smcConfluencePaint)
+            }
+        }
+        // chips ya colocados: solo se evita el choque contra otro chip, no contra uno lejano
+        val placedTags = ArrayList<RectF>(smc.zones.size)
         smc.zones.forEach { z ->
             val wantOb = smcPrefs.smcOrderBlocks && z.kind == SmcZoneKind.ORDER_BLOCK
             val wantFvg = smcPrefs.smcFvg && z.kind == SmcZoneKind.FVG
@@ -117,7 +142,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 else -> smcFvgBearPaint
             }
             canvas.drawRect(yTagRect, paint)
-            // borde punteado del lado + tag a la derecha, texto pelado
+            // borde punteado del lado + tag al inicio del bloque
             val edge = if (z.bullish) smcObBullEdge else smcObBearEdge
             canvas.drawRect(yTagRect, edge)
             // FVG: punteada al medio pa' marcar la zona de entrada
@@ -126,15 +151,35 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 canvas.drawLine(yTagRect.left, midY, yTagRect.right, midY, smcEqLinePaint)
             }
             val tagPrefix = if (z.kind == SmcZoneKind.FVG) "FVG" else "OB"
-            val tag = "$tagPrefix·${stateRef.value.selectedInterval}"
-            val tw = smcFvgTagPaint.measureText(tag)
-            val lx = (contentRight - tw - 4f).coerceIn(contentLeft, (contentRight - tw).coerceAtLeast(contentLeft))
-            var ly = (yTagRect.top + 20f).coerceIn(contentTop + 16f, contentBottom.coerceAtLeast(contentTop + 16f))
-            if (abs(ly - lastZoneTagY) < 24f) {
-                ly = (lastZoneTagY + 24f).coerceAtMost(contentBottom - 4f)
+            // OB que pisa un OB de otro TF: el tag lleva los TF, igual que el FVG
+            val confTfs = if (z.kind == SmcZoneKind.ORDER_BLOCK) {
+                smc.obConfluence
+                    .filter { min(it.top, z.top) > max(it.bottom, z.bottom) }
+                    .flatMap { it.tfs }
+                    .toSet()
+            } else {
+                emptySet()
             }
-            lastZoneTagY = ly
-            canvas.drawText(tag, lx, ly, smcFvgTagPaint)
+            val tag = "$tagPrefix·${stateRef.value.selectedInterval}" +
+                sortTfsForTag(confTfs).joinToString("") { "+$it" }
+            val tagPaint = when {
+                z.kind == SmcZoneKind.ORDER_BLOCK && z.bullish -> smcObBullTagPaint
+                z.kind == SmcZoneKind.ORDER_BLOCK -> smcObBearTagPaint
+                else -> smcFvgTagPaint
+            }
+            // chip al final del bloque, a la izquierda de los precios del eje (se pintan despues)
+            val tw = tagPaint.measureText(tag) + 14f
+            val th = tagPaint.textSize + 8f
+            val lx = (contentRight - AXIS_LABEL_RESERVE_DP * density - tw).coerceAtLeast(contentLeft)
+            if (lx + tw > contentRight) return@forEach
+            var ly = (yTagRect.top + 2f).coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
+            // baja solo mientras choque con otro chip; si ya no cabe, no se dibuja
+            while (placedTags.any { it.intersects(lx, ly, lx + tw, ly + th + 2f) }) ly += th + 2f
+            if (ly + th > contentBottom) return@forEach
+            placedTags += RectF(lx, ly, lx + tw, ly + th)
+            yTagRect.set(lx, ly, lx + tw, ly + th)
+            canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
+            canvas.drawText(tag, lx + 7f, ly + th - 6f, tagPaint)
         }
     }
 

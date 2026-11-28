@@ -488,7 +488,10 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private fun overlaySmcConfluence(smc: SmcData): SmcData? {
         val higher = extraSmcCandles.toMap()
         if (higher.values.none { it.isNotEmpty() }) return null
-        return smc.copy(confluence = detectFvgConfluenceMultiTF(smc.zones, higher))
+        return smc.copy(
+            confluence = detectFvgConfluenceMultiTF(smc.zones, higher),
+            obConfluence = detectObConfluenceMultiTF(smc.zones, higher)
+        )
     }
 
     // trae las velas de los TFs que piden las MAs visibles, luego re-alinea sin tocar zoom
@@ -1298,8 +1301,12 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                         }
                     }
                 }
-                // TFs superiores para confluencia FVG real, mismo exchange (fetchExtraCandles respeta source)
-                val neededSmcTfs = if (_prefs.value.smcFvg) higherConfluenceTfs(normalizedInterval) else emptyList()
+                // TFs superiores para confluencia real (FVG y OB), mismo exchange (fetchExtraCandles respeta source)
+                val neededSmcTfs = if (_prefs.value.smcFvg || _prefs.value.smcOrderBlocks) {
+                    higherConfluenceTfs(normalizedInterval)
+                } else {
+                    emptyList()
+                }
                 val smcDeferred = neededSmcTfs.map { tf ->
                     async(Dispatchers.IO) {
                         tf to try {

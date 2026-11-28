@@ -61,9 +61,10 @@ Chart-only palette (`ChartColors`, hex because it feeds the Canvas):
 | `TEXT_SECONDARY_HEX` | `#ADB1B8` | axis labels, tags |
 | `CARD_HEX` | `#1A1D23` | chart grid |
 | `ORANGE_HEX` / `PINK_HEX` / `CYAN_HEX` / `PURPLE_HEX` / `WHITE_HEX` | `#FF9800` / `#E91E63` / `#22D8EB` / `#B39DDB` / `#FFFFFF` | MAs, BB, overlays |
+| `SMC_BULL_HEX` / `SMC_BEAR_HEX` | `#26A69A` / `#EF5350` | OB/FVG boxes and the `OB` tag, by side |
 
-Chart alphas are intentional and tuned; do not "normalize" them: SMC order blocks `42`,
-FVG `32`, zone borders `120`, premium/discount `12`, equilibrium `170`; volume profile up
+Chart alphas are intentional and tuned; do not "normalize" them: SMC order blocks `64`,
+FVG `44`, zone borders `180`, premium/discount `12`, equilibrium `170`; volume profile up
 `92 / 70,222,226`, down `92 / 255,88,142`, POC `145 / 255,193,7`; measure fill `38` and
 stroke `230` of `#1ECB81`.
 

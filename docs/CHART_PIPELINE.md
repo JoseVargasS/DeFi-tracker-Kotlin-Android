@@ -353,7 +353,17 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   `setViewPortOffsets`, and passing `contentBottom()` there collapses the rect.
 - **`updateLastCandleInPlace` / `updateLastMAInPlace`** — index arithmetic on live datasets.
 - **`SmcOverlayRenderer` mitigated zones** — filled/mitigated zones must stay **hidden**
-  (explicit user requirement). Only active zones are drawn, with dashed border + tag.
+  (explicit user requirement). Only active zones are drawn, with a side-coloured dashed border,
+  a stronger fill on the order block than on the FVG, and a dark chip tag at the **end** of the
+  block (`OB·<TF>` in the side colour, `FVG·<TF>` in neutral grey) so the prefix is readable over
+  the candles; the right side reserves the axis-price column (the axis labels are painted after
+  the SMC and used to cover the chip) and when the chip does not fit it is dropped instead of
+  being stacked on the bottom.
+- **OB multi-TF** — the higher TFs (up to 5) are fetched when the OB layer is on, not only for
+  the FVG. `detectObConfluenceMultiTF` looks for an order block of a higher TF that overlaps a
+  live OB of the chart: the overlap is drawn as a grey band under the box (same idea as the FVG
+  confluence) and the chip tag carries those TFs (`OB·5m+1h`). A higher-TF OB that touches none
+  of your OB is not drawn: it has no candle index in this chart, so there is nowhere to put it.
   No level is clamped to the pane edge either: a BOS/CHoCH, EQH/EQL or liquidity level whose
   price is outside the visible range is not drawn (a line glued to the border reads as a level
   that is not there), and every liquidity line that is drawn carries its tag — when the tag

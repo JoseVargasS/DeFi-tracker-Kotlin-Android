@@ -46,6 +46,12 @@ object ChartColors {
     const val WHITE_HEX = "#FFFFFF"
     const val APP_GREEN_HEX = "#1ECB81"
     const val APP_RED_HEX = "#F6465D"
+    // cajas SMC: el color es del lado, el alfa separa el OB (manda) del FVG
+    const val SMC_BULL_HEX = "#26A69A"
+    const val SMC_BEAR_HEX = "#EF5350"
+    const val SMC_OB_FILL_ALPHA = 64
+    const val SMC_FVG_FILL_ALPHA = 44
+    const val SMC_OB_EDGE_ALPHA = 180
 }
 
 // colores de los chips de broker del buscador. No son colores oficiales: son tokens de UI,
