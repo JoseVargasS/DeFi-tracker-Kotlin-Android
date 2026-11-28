@@ -384,11 +384,12 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   the pair changes or the TF changes. `measureContextKey` (`chart/MeasureContext.kt`) is
   that contract; clearing it on every `viewportKey()` change makes the drawing vanish on
   every candle close. Do not "simplify" it by keying on `viewportKey()`.
-- **Broker position overlays and quick-order button** are exchange data/actions, distinct from
-  saved local `PositionOverlay`s. The `+` hit target is checked only in `DrawingTool.NONE`;
-  `ACTION_DOWN` initializes pan/zoom state first. Broker TP/SL/BE chips and level drags are
-  hit-tested before pan and call only `TradeSession` through `TradeViewModel`. Dragging stages
-  a preview; the 8 s confirmation bar is required before any risk write and warns that these
+- **Broker position overlays and quick-order control** are exchange data/actions, distinct from
+  saved local `PositionOverlay`s. The current-price tag is the single control: tapping it
+  expands a same-colour `+` segment attached to its left, and only that segment opens the
+  quick-order sheet. Tapping the tag itself must not open the crosshair; tapping elsewhere or
+  starting a pan collapses the segment, and changing pair/timeframe/tool resets it. The `+`
+  hit target is checked only in `DrawingTool.NONE`; `ACTION_DOWN` initializes pan/zoom state
   first. Broker TP/SL/BE chips and level drags are hit-tested before pan and call only
   `TradeSession` through `TradeViewModel`. Dragging stages a preview; the 8 s confirmation bar
   is required before any risk write and warns that these writes reach the broker even in

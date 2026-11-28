@@ -403,8 +403,11 @@ internal class PriceCombinedChart(
     internal val xTagRect = RectF()
     // boton "volver al presente" que reemplaza al tag cuando paneas atras (OKX)
     internal val lastPriceJumpRect = RectF()
+    // tag de precio actual: al tocarlo se pega el segmento "+" de orden rapida
+    internal val lastPriceTagRect = RectF()
+    internal var priceTagExpanded = false
+    internal var priceTagTracking = false
     internal val quickOrderHitRect = RectF()
-    internal val quickOrderCircleRect = RectF()
     internal val quickOrderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     internal val quickOrderPlusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
@@ -545,6 +548,15 @@ internal class PriceCombinedChart(
         drawKind: DrawKind?,
         magnetOn: Boolean
     ) {
+        val contextChanged = stateRef.value.symbol != state.symbol ||
+            stateRef.value.source != state.source ||
+            stateRef.value.selectedInterval != state.selectedInterval
+        val toolChanged = toolRef.value != drawingTool
+        if (contextChanged || toolChanged) {
+            priceTagExpanded = false
+            priceTagTracking = false
+            lastPriceTagRect.setEmpty()
+        }
         stateRef.value = state
         prefsRef.value = prefs
         overlaysRef.value = fibOverlays
@@ -588,12 +600,12 @@ internal class PriceCombinedChart(
         val countdown = formatCandleCountdown(stateRef.value.selectedInterval, lastCandle.time)
         if (countdown == lastPriceCountdown) return
         lastPriceCountdown = countdown
-        if (yTagRect.isEmpty) {
+        if (lastPriceTagRect.isEmpty) {
             invalidate()
             return
         }
-        val top = (yTagRect.top - 8f).toInt().coerceAtLeast(0)
-        val bottom = (yTagRect.bottom + 8f).toInt().coerceAtMost(height)
+        val top = (lastPriceTagRect.top - 8f).toInt().coerceAtLeast(0)
+        val bottom = (lastPriceTagRect.bottom + 8f).toInt().coerceAtMost(height)
         ViewCompat.postInvalidateOnAnimation(this, 0, top, width, bottom)
     }
 

@@ -33,6 +33,14 @@ internal class ChartGestureController(
             zoomPivotY = matrixPivotY(event.y)
             touchMode = ChartTouchMode.UNDECIDED
             gestureMoved = false
+            // tocar fuera del control lo cierra; el "+" conserva su propio hit
+            if (priceTagExpanded &&
+                !lastPriceTagRect.contains(event.x, event.y) &&
+                !quickOrderHitRect.contains(event.x, event.y)
+            ) {
+                priceTagExpanded = false
+                invalidate()
+            }
         }
 
         if (quickOrderTracking) {
@@ -42,12 +50,55 @@ internal class ChartGestureController(
                     val fire = quickOrderPressed && quickOrderHit(event.x, event.y) && quickOrderIsAvailable()
                     quickOrderPressed = false
                     quickOrderTracking = false
+                    parent.requestDisallowInterceptTouchEvent(false)
                     if (fire) onQuickOrderTap?.invoke()
                     performClick()
                 }
-                MotionEvent.ACTION_CANCEL -> { quickOrderPressed = false; quickOrderTracking = false }
+                MotionEvent.ACTION_CANCEL -> {
+                    quickOrderPressed = false
+                    quickOrderTracking = false
+                    parent.requestDisallowInterceptTouchEvent(false)
+                }
             }
             return true
+        }
+
+        if (priceTagTracking) {
+            val moved = abs(event.x - downX) > 10f * density ||
+                abs(event.y - downY) > 10f * density
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (moved) {
+                    gestureMoved = true
+                    if (priceTagExpanded) {
+                        priceTagExpanded = false
+                        invalidate()
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!gestureMoved) {
+                        priceTagExpanded = !priceTagExpanded
+                        invalidate()
+                    }
+                    priceTagTracking = false
+                    parent.requestDisallowInterceptTouchEvent(false)
+                    performClick()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    priceTagTracking = false
+                    parent.requestDisallowInterceptTouchEvent(false)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    priceTagTracking = false
+                    gestureMoved = true
+                    parent.requestDisallowInterceptTouchEvent(false)
+                    if (priceTagExpanded) {
+                        priceTagExpanded = false
+                        invalidate()
+                    }
+                }
+            }
+            if (priceTagTracking) return true
         }
 
         if (brokerChipHit != null) {
@@ -89,6 +140,16 @@ internal class ChartGestureController(
         if (event.actionMasked == MotionEvent.ACTION_DOWN && quickOrderIsAvailable() && quickOrderHit(event.x, event.y)) {
             quickOrderPressed = true
             quickOrderTracking = true
+            parent.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+
+        // el pill de precio alterna el "+" sin abrir la cruz: va antes de los
+        // hit-tests de overlay, que si no le roban el tap cuando los cruzan
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && toolRef.value == DrawingTool.NONE &&
+            !lastPriceTagRect.isEmpty && lastPriceTagRect.contains(event.x, event.y)
+        ) {
+            priceTagTracking = true
             parent.requestDisallowInterceptTouchEvent(true)
             return true
         }

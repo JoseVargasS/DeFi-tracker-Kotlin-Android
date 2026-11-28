@@ -68,7 +68,11 @@ internal fun PriceCombinedChart.drawAxisPriceChip(canvas: Canvas, price: Double,
 // linea punteada + tag con precio actual y countdown al cierre
 internal fun PriceCombinedChart.drawLastPriceTag(canvas: Canvas, candles: List<CandleData>) {
     val current = stateRef.value
-    val last = candles.lastOrNull() ?: return
+    val last = candles.lastOrNull()
+    if (last == null) {
+        lastPriceTagRect.setEmpty()
+        return
+    }
     val trans = getTransformer(YAxis.AxisDependency.LEFT)
     val contentLeft = viewPortHandler.contentLeft()
     val contentRight = viewPortHandler.contentRight()
@@ -113,7 +117,8 @@ internal fun PriceCombinedChart.drawLastPriceTag(canvas: Canvas, candles: List<C
         contentTop,
         max(contentTop, contentBottom - tagH)
     )
-    yTagRect.set(tagLeft, tagTop, tagRight, tagTop + tagH)
+    lastPriceTagRect.set(tagLeft, tagTop, tagRight, tagTop + tagH)
+    yTagRect.set(lastPriceTagRect)
     lastPriceCountdown = countdown
     canvas.drawRoundRect(yTagRect, 6f, 6f, lastPriceTagPaint)
     canvas.drawText(priceText, yTagRect.centerX(), tagTop + padY + textSize, lastPriceTextPaint)
