@@ -43,7 +43,7 @@ contract changes.
 - Keep dark trading-app visual style consistent.
 - Remove code with no references. If intentionally retained, add a nearby comment in the form `KEEP: reason` explaining why it must stay.
 - Surface API errors clearly. Do not convert auth/rate-limit errors into empty UI states.
-- Never write the word "ponytail" inside code comments in any file.
+- Never write the globally prohibited term inside code comments in any file.
 
 ## Important Commands
 
