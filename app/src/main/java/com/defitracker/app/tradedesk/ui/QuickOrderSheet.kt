@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -81,8 +82,8 @@ fun QuickOrderSheet(
     var limitText by rememberSaveable { mutableStateOf("") }
     var confirm by remember { mutableStateOf<Pair<String, List<QuickOrderItem>>?>(null) }
     var realConfirm by remember { mutableStateOf(false) }
-    val busy by viewModel.busyClaves.collectAsState()
-    val dryRun by viewModel.state.dryRun.collectAsState()
+    val busy by viewModel.busyClaves.collectAsStateWithLifecycle()
+    val dryRun by viewModel.state.dryRun.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val onOpenTradeDesk = LocalOpenTradeDesk.current
 

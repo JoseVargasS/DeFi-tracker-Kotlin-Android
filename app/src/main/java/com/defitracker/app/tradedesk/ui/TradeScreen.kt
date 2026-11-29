@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.defitracker.app.tradedesk.controller.TradeBatchController
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeFormat
@@ -53,21 +54,21 @@ import kotlinx.coroutines.delay
 // (V) docs/TRADE_DESK.md §2
 @Composable
 fun TradeScreen(viewModel: TradeViewModel = hiltViewModel()) {    val state = viewModel.state
-    val cards by state.cards.collectAsState()
-    val positions by state.positions.collectAsState()
-    val orders by state.orders.collectAsState()
-    val history by state.history.collectAsState()
-    val balances by state.balances.collectAsState()
-    val ip by state.ip.collectAsState()
-    val status by state.status.collectAsState()
-    val markets by state.markets.collectAsState()
-    val availability by state.availability.collectAsState()
-    val historyLoading by state.historyLoading.collectAsState()
-    val historyMore by state.historyMore.collectAsState()
-    val dryRun by state.dryRun.collectAsState()
+    val cards by state.cards.collectAsStateWithLifecycle()
+    val positions by state.positions.collectAsStateWithLifecycle()
+    val orders by state.orders.collectAsStateWithLifecycle()
+    val history by state.history.collectAsStateWithLifecycle()
+    val balances by state.balances.collectAsStateWithLifecycle()
+    val ip by state.ip.collectAsStateWithLifecycle()
+    val status by state.status.collectAsStateWithLifecycle()
+    val markets by state.markets.collectAsStateWithLifecycle()
+    val availability by state.availability.collectAsStateWithLifecycle()
+    val historyLoading by state.historyLoading.collectAsStateWithLifecycle()
+    val historyMore by state.historyMore.collectAsStateWithLifecycle()
+    val dryRun by state.dryRun.collectAsStateWithLifecycle()
     // escrituras en curso (BE, TP/SL, cierre, lote...): mientras haya una, los
     // botones de escritura quedan apagados y un segundo toque no manda nada
-    val busyClaves by viewModel.busyClaves.collectAsState()
+    val busyClaves by viewModel.busyClaves.collectAsStateWithLifecycle()
     val escribiendo = busyClaves.isNotEmpty()
 
     var tab by rememberSaveable { mutableStateOf(0) }

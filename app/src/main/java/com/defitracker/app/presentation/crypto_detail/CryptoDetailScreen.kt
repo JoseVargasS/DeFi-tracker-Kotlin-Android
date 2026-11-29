@@ -74,6 +74,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.defitracker.app.presentation.components.PillGrid
 import com.defitracker.app.presentation.components.PillOption
 import com.defitracker.app.presentation.components.SheetSectionTitle
@@ -159,8 +162,7 @@ fun CryptoDetailScreen(
     val showIndicators = remember { mutableStateOf(false) }
     val showMaList = remember { mutableStateOf(false) }
     val showPriceAlerts = remember { mutableStateOf(false) }
-    val priceAlerts by viewModel.priceAlertsFlow().collectAsState(initial = emptyList())
-    val priceSound by viewModel.priceSoundFlow().collectAsState(initial = "")
+    val priceAlerts by viewModel.priceAlertsFlow().collectAsStateWithLifecycle(initialValue = emptyList())
     // velo liviano: mientras carga se atenua el chart viejo + barrita, sin desmontar nada.
     // El cooldown cubre el reencuadre (post) que llega 1-2 frames despues de la data
     var cooling by remember { mutableStateOf(false) }
@@ -663,6 +665,7 @@ fun CryptoDetailScreen(
 
             // campanita: alertas LONG/SHORT de este par
             if (showPriceAlerts.value) {
+                val priceSound by viewModel.priceSoundFlow().collectAsStateWithLifecycle(initialValue = "")
                 ModalBottomSheet(
                     onDismissRequest = { showPriceAlerts.value = false },
                     containerColor = SheetBg
@@ -882,7 +885,15 @@ fun PriceChart(
     val tradeOwner = remember(tradeViewModel) { Any() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val showQuickOrder = remember { mutableStateOf(false) }
-    val brokerPositions by tradeViewModel.state.positions.collectAsState()
+    val canonicalSymbol = remember(state.symbol) {
+        com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(state.symbol)
+    }
+    val brokerPositionsFlow = remember(tradeViewModel, canonicalSymbol) {
+        tradeViewModel.state.positions
+            .map { list -> list.filter { com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(it.symbol) == canonicalSymbol } }
+            .distinctUntilChanged()
+    }
+    val brokerPositions by brokerPositionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val pendingBrokerLevel = remember { mutableStateOf<PendingBrokerLevel?>(null) }
     val pendingBrokerLevelReady = remember { mutableStateOf(false) }
     DisposableEffect(tradeViewModel, tradeOwner, lifecycleOwner) {

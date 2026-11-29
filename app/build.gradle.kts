@@ -41,7 +41,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -89,6 +90,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     //noinspection GradleDependency
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
+    //noinspection GradleDependency
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     //noinspection GradleDependency
     implementation("androidx.activity:activity-compose:1.8.2")
     //noinspection GradleDependency
