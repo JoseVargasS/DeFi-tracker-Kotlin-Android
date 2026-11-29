@@ -10,8 +10,8 @@ import com.defitracker.app.ui.theme.ChartColors
 import android.graphics.Canvas
 import com.defitracker.app.presentation.crypto_detail.*
 
-// ancho reservado a la derecha para los precios del eje (se pintan despues del SMC y lo tapaban)
-private const val AXIS_LABEL_RESERVE_DP = 52f
+private const val SMC_TAG_PAD_X = 14f
+private const val SMC_TAG_PAD_Y = 6f
 
 internal fun PriceCombinedChart.drawSmcBackground(
     canvas: Canvas,
@@ -85,30 +85,78 @@ internal fun PriceCombinedChart.drawSmcForeground(
     canvas.save()
     canvas.clipRect(contentLeft, contentTop, contentRight, contentBottom)
     try {
+    val pt = chartScratchPt
     if (smcPrefs.smcOrderBlocks || smcPrefs.smcFvg) {
         // OB de otro TF que pisa tu OB: banda gris debajo de la caja (se superpone, igual que el FVG)
         if (smcPrefs.smcOrderBlocks) {
             smc.obConfluence.forEach { band ->
-                val top = floatArrayOf(0f, band.top.toFloat())
-                trans.pointValuesToPixel(top)
-                val bot = floatArrayOf(0f, band.bottom.toFloat())
-                trans.pointValuesToPixel(bot)
-                val xs = floatArrayOf(band.startIdx.toFloat(), 0f)
-                trans.pointValuesToPixel(xs)
-                val xe = floatArrayOf(band.endIdx.toFloat(), 0f)
-                trans.pointValuesToPixel(xe)
-                if (xe[0] < contentLeft || xs[0] > contentRight) return@forEach
+                pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
+                pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
+                pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
+                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                if (endX < contentLeft || startX > contentRight) return@forEach
                 yTagRect.set(
-                    xs[0].coerceIn(contentLeft, contentRight),
-                    min(top[1], bot[1]),
-                    xe[0].coerceIn(contentLeft, contentRight),
-                    max(top[1], bot[1])
+                    startX.coerceIn(contentLeft, contentRight),
+                    min(topY, botY),
+                    endX.coerceIn(contentLeft, contentRight),
+                    max(topY, botY)
                 )
                 canvas.drawRect(yTagRect, smcConfluencePaint)
             }
         }
-        // chips ya colocados: solo se evita el choque contra otro chip, no contra uno lejano
-        val placedTags = ArrayList<RectF>(smc.zones.size)
+        // pool reutilizable de chips ya colocados: evita instanciar RectF en cada frame
+        var placedCount = 0
+        fun drawBoxTag(
+            line1: String,
+            line2: String,
+            tagPaint: Paint,
+            anchorRight: Float,
+            topY: Float,
+            botY: Float
+        ) {
+            val fullTag = if (line2.isEmpty()) line1 else "$line1$line2"
+            val availRight = (contentRight - anchorRight - 8f).coerceAtLeast(0f)
+            val twoLines = line2.isNotEmpty() && tagPaint.measureText(fullTag) + SMC_TAG_PAD_X > availRight
+            val maxLineW = if (twoLines) {
+                max(tagPaint.measureText(line1), tagPaint.measureText(line2))
+            } else {
+                tagPaint.measureText(fullTag)
+            }
+            val lineH = tagPaint.textSize + 4f
+            val tw = maxLineW + SMC_TAG_PAD_X
+            val th = (if (twoLines) 2f * lineH else lineH) + SMC_TAG_PAD_Y
+            val maxRight = (contentRight - tw - 4f).coerceAtLeast(contentLeft)
+            val lx = (anchorRight + 4f).coerceIn(contentLeft, maxRight)
+            if (lx + tw > contentRight) return
+            var ly = (min(topY, botY) + 2f)
+                .coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
+            while (true) {
+                var hit = false
+                for (i in 0 until placedCount) {
+                    if (smcPlacedTagsPool[i].intersects(lx, ly, lx + tw, ly + th + 2f)) {
+                        hit = true
+                        break
+                    }
+                }
+                if (!hit) break
+                ly += th + 2f
+            }
+            if (ly + th > contentBottom) return
+            if (placedCount < smcPlacedTagsPool.size) {
+                smcPlacedTagsPool[placedCount].set(lx, ly, lx + tw, ly + th)
+            } else {
+                smcPlacedTagsPool.add(RectF(lx, ly, lx + tw, ly + th))
+            }
+            placedCount++
+            yTagRect.set(lx, ly, lx + tw, ly + th)
+            canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
+            if (twoLines) {
+                canvas.drawText(line1, lx + 7f, ly + 3f + lineH - 4f, tagPaint)
+                canvas.drawText(line2, lx + 7f, ly + 3f + 2f * lineH - 4f, tagPaint)
+            } else {
+                canvas.drawText(fullTag, lx + 7f, ly + 3f + lineH - 4f, tagPaint)
+            }
+        }
         smc.zones.forEach { z ->
             val wantOb = smcPrefs.smcOrderBlocks && z.kind == SmcZoneKind.ORDER_BLOCK
             val wantFvg = smcPrefs.smcFvg && z.kind == SmcZoneKind.FVG
@@ -121,19 +169,15 @@ internal fun PriceCombinedChart.drawSmcForeground(
             val s = max(z.startIdx, 0)
             val e = min(zoneEnd, candles.size - 1)
             if (e <= s) return@forEach
-            val xs = floatArrayOf(s.toFloat(), 0f)
-            trans.pointValuesToPixel(xs)
-            val xe = floatArrayOf(e.toFloat(), 0f)
-            trans.pointValuesToPixel(xe)
-            val top = floatArrayOf(0f, z.top.toFloat())
-            trans.pointValuesToPixel(top)
-            val bot = floatArrayOf(0f, z.bottom.toFloat())
-            trans.pointValuesToPixel(bot)
+            pt[0] = s.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
+            pt[0] = e.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+            pt[0] = 0f; pt[1] = z.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
+            pt[0] = 0f; pt[1] = z.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
             yTagRect.set(
-                min(xs[0], xe[0]).coerceIn(contentLeft, contentRight),
-                min(top[1], bot[1]),
-                max(xs[0], xe[0]).coerceIn(contentLeft, contentRight),
-                max(top[1], bot[1])
+                min(startX, endX).coerceIn(contentLeft, contentRight),
+                min(topY, botY),
+                max(startX, endX).coerceIn(contentLeft, contentRight),
+                max(topY, botY)
             )
             val paint = when {
                 z.kind == SmcZoneKind.ORDER_BLOCK && z.bullish -> smcObBullPaint
@@ -161,40 +205,29 @@ internal fun PriceCombinedChart.drawSmcForeground(
             }
             if (covered) return@forEach
             val tagPrefix = if (z.kind == SmcZoneKind.FVG) "FVG" else "OB"
-            val tag = "$tagPrefix·${stateRef.value.selectedInterval}"
             val tagPaint = when {
                 z.kind == SmcZoneKind.ORDER_BLOCK && z.bullish -> smcObBullTagPaint
                 z.kind == SmcZoneKind.ORDER_BLOCK -> smcObBearTagPaint
                 else -> smcFvgTagPaint
             }
-            // chip pegado al borde derecho de su caja, a la izquierda de los precios del eje
-            val tw = tagPaint.measureText(tag) + 14f
-            val th = tagPaint.textSize + 8f
-            val boxRight = min(xe[0], contentRight - AXIS_LABEL_RESERVE_DP * density)
-            val lx = (boxRight - tw - 4f).coerceAtLeast(contentLeft)
-            if (lx + tw > contentRight) return@forEach
-            var ly = (yTagRect.top + 2f).coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
-            // baja solo mientras choque con otro chip; si ya no cabe, no se dibuja
-            while (placedTags.any { it.intersects(lx, ly, lx + tw, ly + th + 2f) }) ly += th + 2f
-            if (ly + th > contentBottom) return@forEach
-            placedTags += RectF(lx, ly, lx + tw, ly + th)
-            yTagRect.set(lx, ly, lx + tw, ly + th)
-            canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
-            canvas.drawText(tag, lx + 7f, ly + th - 6f, tagPaint)
+            drawBoxTag(
+                line1 = "$tagPrefix·${stateRef.value.selectedInterval}",
+                line2 = "",
+                tagPaint = tagPaint,
+                anchorRight = endX,
+                topY = topY,
+                botY = botY
+            )
         }
 
         // un chip por banda de OB: el tag agrupa el grupo y no se repite por cada caja
         if (smcPrefs.smcOrderBlocks) {
             smc.obConfluence.forEach { band ->
-                val top = floatArrayOf(0f, band.top.toFloat())
-                trans.pointValuesToPixel(top)
-                val bot = floatArrayOf(0f, band.bottom.toFloat())
-                trans.pointValuesToPixel(bot)
-                val xs = floatArrayOf(band.startIdx.toFloat(), 0f)
-                trans.pointValuesToPixel(xs)
-                val xe = floatArrayOf(band.endIdx.toFloat(), 0f)
-                trans.pointValuesToPixel(xe)
-                if (xe[0] < contentLeft || xs[0] > contentRight) return@forEach
+                pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
+                pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
+                pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
+                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                if (endX < contentLeft || startX > contentRight) return@forEach
                 // lado del OB propio que pisa la banda
                 val own = smc.zones.firstOrNull {
                     it.kind == SmcZoneKind.ORDER_BLOCK && !it.mitigated && it.startIdx == band.startIdx
@@ -203,22 +236,47 @@ internal fun PriceCombinedChart.drawSmcForeground(
                         min(it.top, band.top) > max(it.bottom, band.bottom)
                 }
                 val tagPaint = if (own?.bullish == true) smcObBullTagPaint else smcObBearTagPaint
-                val tag = "OB·${stateRef.value.selectedInterval}" +
-                    sortTfsForTag(band.tfs).joinToString("") { "+$it" }
-                val tw = tagPaint.measureText(tag) + 14f
-                val th = tagPaint.textSize + 8f
-                // pegado al borde derecho de la banda, no en una columna fija
-                val boxRight = min(xe[0], contentRight - AXIS_LABEL_RESERVE_DP * density)
-                val lx = (boxRight - tw - 4f).coerceAtLeast(contentLeft)
-                if (lx + tw > contentRight) return@forEach
-                var ly = (min(top[1], bot[1]) + 2f)
-                    .coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
-                while (placedTags.any { it.intersects(lx, ly, lx + tw, ly + th + 2f) }) ly += th + 2f
-                if (ly + th > contentBottom) return@forEach
-                placedTags += RectF(lx, ly, lx + tw, ly + th)
-                yTagRect.set(lx, ly, lx + tw, ly + th)
-                canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
-                canvas.drawText(tag, lx + 7f, ly + th - 6f, tagPaint)
+                val extraTfs = buildString {
+                    sortTfsForTag(band.tfs).forEach { append("+").append(it) }
+                }
+                drawBoxTag(
+                    line1 = "OB·${stateRef.value.selectedInterval}",
+                    line2 = extraTfs,
+                    tagPaint = tagPaint,
+                    anchorRight = endX,
+                    topY = topY,
+                    botY = botY
+                )
+            }
+        }
+        // bandas de confluencia FVG: mismo chip y misma regla de posicionamiento unificada
+        if (smcPrefs.smcFvg) {
+            val ownTf = stateRef.value.selectedInterval
+            smc.confluence.forEach { band ->
+                pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
+                pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
+                pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
+                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                if (endX < contentLeft || startX > contentRight) return@forEach
+                yTagRect.set(
+                    startX.coerceIn(contentLeft, contentRight),
+                    min(topY, botY),
+                    endX.coerceIn(contentLeft, contentRight),
+                    max(topY, botY)
+                )
+                canvas.drawRect(yTagRect, smcConfluencePaint)
+                val extraTfs = buildString {
+                    sortTfsForTag(band.tfs).forEach { append("+").append(it) }
+                    if (band.hasOb) append(" +OB")
+                }
+                drawBoxTag(
+                    line1 = "FVG·$ownTf",
+                    line2 = extraTfs,
+                    tagPaint = smcConfluenceTagPaint,
+                    anchorRight = endX,
+                    topY = topY,
+                    botY = botY
+                )
             }
         }
     }
@@ -321,67 +379,6 @@ internal fun PriceCombinedChart.drawSmcForeground(
             yTagRect.set(lx, ly, lx + w, ly + h)
             canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
             canvas.drawText(label, lx + 7f, ly + h - 6f, labelPaint)
-        }
-    }
-
-    // bandas grises donde el FVG de otro TF pisa tu zona
-    if (smcPrefs.smcFvg) {
-        // pasada 1: rectangulos (el orden da igual, misma pintura)
-        val confTags = ArrayList<Triple<Float, Float, List<String>>>(smc.confluence.size)
-        smc.confluence.forEach { band ->
-            val top = floatArrayOf(0f, band.top.toFloat())
-            trans.pointValuesToPixel(top)
-            val bot = floatArrayOf(0f, band.bottom.toFloat())
-            trans.pointValuesToPixel(bot)
-            val xs = floatArrayOf(band.startIdx.toFloat(), 0f)
-            trans.pointValuesToPixel(xs)
-            val xe = floatArrayOf(band.endIdx.toFloat(), 0f)
-            trans.pointValuesToPixel(xe)
-            if (xe[0] < contentLeft || xs[0] > contentRight) return@forEach
-            yTagRect.set(
-                xs[0].coerceIn(contentLeft, contentRight),
-                min(top[1], bot[1]),
-                xe[0].coerceIn(contentLeft, contentRight),
-                max(top[1], bot[1])
-            )
-            canvas.drawRect(yTagRect, smcConfluencePaint)
-            // tag compuesto: una linea si entra, dos si es largo, texto pelado
-            val ownTf = stateRef.value.selectedInterval
-            val confLine1 = "FVG·$ownTf"
-            val confLine2 = buildString {
-                sortTfsForTag(band.tfs).forEach { append("+").append(it) }
-                if (band.hasOb) append(" +OB")
-            }.toString()
-            val fullTag = "$confLine1$confLine2"
-            val availRight = (contentRight - yTagRect.right - 8f).coerceAtLeast(0f)
-            val confLines = if (confLine2.isBlank() ||
-                smcConfluenceTagPaint.measureText(fullTag) <= availRight
-            ) {
-                listOf(fullTag)
-            } else {
-                listOf(confLine1, confLine2)
-            }
-            val centerY = (min(top[1], bot[1]) + max(top[1], bot[1])) / 2f
-            confTags.add(Triple(centerY, yTagRect.right, confLines))
-        }
-        // pasada 2: tags de arriba hacia abajo para que el stagger no haga cascada
-        var lastConfBottom = Float.NEGATIVE_INFINITY
-        confTags.sortedBy { it.first }.forEach { (center, rectRight, confLines) ->
-            val confH = smcConfluenceTagPaint.textSize + 4f
-            val blockH = confLines.size * confH
-            // centrado vertical al costado de su propio rectangulo + stagger por bloque
-            var centerY = center
-            if (centerY - blockH / 2f < lastConfBottom + 4f) {
-                centerY = lastConfBottom + 4f + blockH / 2f
-            }
-            lastConfBottom = centerY + blockH / 2f
-            val maxW = confLines.maxOf { smcConfluenceTagPaint.measureText(it) }
-            val confLx = (rectRight + 4f).coerceIn(contentLeft, (contentRight - maxW).coerceAtLeast(contentLeft))
-            var confTy = (centerY - blockH / 2f).coerceIn(contentTop, (contentBottom - blockH).coerceAtLeast(contentTop))
-            confLines.forEach { ln ->
-                canvas.drawText(ln, confLx, confTy + confH - 4f, smcConfluenceTagPaint)
-                confTy += confH
-            }
         }
     }
     } finally {

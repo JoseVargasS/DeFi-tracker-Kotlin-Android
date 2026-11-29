@@ -361,15 +361,13 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
 - **`SmcOverlayRenderer` mitigated zones** — filled/mitigated zones must stay **hidden**
   (explicit user requirement). Only active zones are drawn, with a side-coloured dashed border
   and a stronger fill on the order block than on the FVG. A zone without confluence keeps its
-  dark chip (`OB·<TF>` in the side colour, `FVG·<TF>` in neutral grey), anchored to the **right
-  edge of its own box** before the reserved axis-price column; when it does not fit it is dropped
+  dark chip (`OB·<TF>` in the side colour, `FVG·<TF>` in neutral grey), placed **outside to the
+  right of its own box** (`xe + 4`, clamped to `contentRight - tw - 4`); when it does not fit it is dropped
   instead of being stacked on the bottom.
 - **One SMC label per confluence group** — a zone covered by a confluence band does not repeat
-  its own chip. FVG bands keep the existing composite text (`FVG·<TF>+…`) to the right of the
-  band. Each OB confluence band gets one dark chip anchored to the band's right edge, with the
-  chart TF and the higher TFs (`OB·5m+1h`) and the side colour of its own order block (matched
-  by `startIdx`, then by price overlap). Zone chips and OB-band chips share the same collision
-  list, so they never overlap each other.
+  its own chip. Both FVG bands (`FVG·<TF>+…`) and OB bands (`OB·<TF>+…`) use the same unified
+  dark chip placed outside to the right edge of the band, wrapping to two lines when horizontal
+  space is tight, and sharing the same collision list so simple and confluence chips never overlap.
 - **OB multi-TF** — the higher TFs (up to 5) are fetched when the OB layer is on, not only for
   the FVG. `detectObConfluenceMultiTF` looks for an order block of a higher TF that overlaps a
   live OB of the chart: the overlap is drawn as a grey band under the box (same idea as the FVG
