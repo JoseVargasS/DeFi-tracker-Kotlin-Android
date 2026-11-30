@@ -100,6 +100,7 @@ import com.defitracker.app.ui.theme.Geist
 import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.LineDiv
 import com.defitracker.app.ui.theme.SheetBg
+import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.BarLineChartBase
 import com.github.mikephil.charting.charts.CombinedChart
@@ -885,12 +886,10 @@ fun PriceChart(
     val tradeOwner = remember(tradeViewModel) { Any() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val showQuickOrder = remember { mutableStateOf(false) }
-    val canonicalSymbol = remember(state.symbol) {
-        com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(state.symbol)
-    }
+    val canonicalSymbol = remember(state.symbol) { TradeSymbols.canonical(state.symbol) }
     val brokerPositionsFlow = remember(tradeViewModel, canonicalSymbol) {
         tradeViewModel.state.positions
-            .map { list -> list.filter { com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(it.symbol) == canonicalSymbol } }
+            .map { list -> list.filter { TradeSymbols.canonical(it.symbol) == canonicalSymbol } }
             .distinctUntilChanged()
     }
     val brokerPositions by brokerPositionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1194,7 +1193,7 @@ fun PriceChart(
         },
         update = { chart ->
             chart.onQuickOrderTap = { showQuickOrder.value = true }
-            chart.brokerPositions = brokerPositions.filter { com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(it.symbol) == com.defitracker.app.tradedesk.domain.TradeSymbols.canonical(state.symbol) }
+            chart.brokerPositions = brokerPositions
             chart.brokerLivePrice = state.detail?.price?.toDoubleOrNull() ?: state.candles.lastOrNull()?.close ?: 0.0
             chart.onBrokerLevelCommit = { position, kind, price ->
                 pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
