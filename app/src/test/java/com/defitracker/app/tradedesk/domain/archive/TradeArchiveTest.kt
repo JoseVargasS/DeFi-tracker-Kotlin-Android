@@ -246,6 +246,71 @@ class TradeArchiveTest {
         assertEquals(updated, rows.first())
     }
 
+    // El caso real que corrompió el archivo: la cola FIFO de BingX arma la fila con
+    // las órdenes que el broker devuelve en su ventana. El segundo cierre cae fuera,
+    // la fila sale a medias (salida 0, pnl 0, fee prorrateada) y el merge la escribía
+    // encima de la completa. `lessComplete` solo miraba MEXC `pos|`.
+    @Test
+    fun `conserva la fila bingx completa ante un refresco parcial`() {
+        val archive = TradeArchive(file())
+        val complete = operation(
+            "fifo|bingx|ETHUSDT|SHORT|1795444542000|1.38",
+            "_exchange" to TradeBrokers.BINGX,
+            "symbol" to "ETH-USDT",
+            "qty" to 1.38,
+            "abierta" to 1.38,
+            "cerrada" to 1.38,
+            "entrada" to 1800.0,
+            "salida" to 1778.83,
+            "pnl" to 34.2516,
+            "fee" to 2.471912
+        )
+        val partial = operation(
+            "fifo|bingx|ETHUSDT|SHORT|1795444542000|1.38",
+            "_exchange" to TradeBrokers.BINGX,
+            "symbol" to "ETH-USDT",
+            "qty" to 1.38,
+            "abierta" to 1.38,
+            "cerrada" to 1.38,
+            "entrada" to 1800.0,
+            "salida" to 0.0,
+            "pnl" to 0.0,
+            "fee" to 1.244519
+        )
+
+        archive.merge(listOf(complete))
+        val rows = archive.merge(listOf(partial))
+
+        assertEquals(1, rows.size)
+        assertEquals(complete, rows.first())
+    }
+
+    // El otro lado del contrato: una fila parcial archivada que después se completa
+    // sí tiene que actualizarse. Un `lessComplete` demasiado amplio congela el historial.
+    @Test
+    fun `actualiza la fila fifo cuando llega la version completa`() {
+        val archive = TradeArchive(file())
+        val partial = operation(
+            "fifo|bingx|ETHUSDT|SHORT|1795444542000|1.38",
+            "_exchange" to TradeBrokers.BINGX,
+            "symbol" to "ETH-USDT",
+            "salida" to 0.0,
+            "pnl" to 0.0,
+            "fee" to 1.244519
+        )
+        val complete = partial.copy(
+            exit = 1778.83,
+            pnl = 34.2516,
+            fee = 2.471912
+        )
+
+        archive.merge(listOf(partial))
+        val rows = archive.merge(listOf(complete))
+
+        assertEquals(1, rows.size)
+        assertEquals(complete, rows.first())
+    }
+
     @Test
     fun `archivo corrupto va a cuarentena`() {
         val path = file()

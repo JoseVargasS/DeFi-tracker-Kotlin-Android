@@ -257,6 +257,15 @@ Todo en `filesDir/tradedesk/`:
   subconjunto estricto de la archivada no la borra; R2 una fila cuya lista es subconjunto de
   otra archivada no se agrega; R3 tras fusionar se descartan las que son subconjunto estricto
   de otra; R4 las filas viejas sin órdenes usan la heurística `cierre|`/`fifo|`.
+- **`lessComplete` protege a los tres brokers, no solo a MEXC.** La cola FIFO de Bitunix/BingX
+  arma la fila con las órdenes que el broker devolvió en su ventana: si un cierre cae fuera,
+  `TradeOperations.group` emite la fila a medias (`salida` 0, `pnl` 0, `fee` prorrateada) y el
+  merge la escribía encima de la completa que ya estaba archivada — y cada refresco de la
+  página 1 del historial la volvía a corromper. La guarda solo miraba `mexc` + `pos|`, así que
+  las filas `fifo|` de los otros dos brokers quedaban sin protección. Ahora compara cantidad,
+  `entrada`, `salida`, `pnl` y `fee` contra la archivada para cualquier broker. Contrato:
+  `TradeArchiveTest` (una fila parcial no pisa la completa; una parcial archivada sí se
+  actualiza cuando llega la completa).
 - **Importar del PC** (`menú de la cabecera`): `ACTION_OPEN_DOCUMENT` lee un archivo y la
   sesión decide qué es — `config.json` (valida compatibilidad y guarda normalizado) u
   `operaciones.json` (valida y fusiona con R1–R4). Mensajes: `Tarjetas importadas: n`,

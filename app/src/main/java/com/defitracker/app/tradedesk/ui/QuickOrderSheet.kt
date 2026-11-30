@@ -28,6 +28,7 @@ import com.defitracker.app.tradedesk.controller.TradeBatchController
 import com.defitracker.app.tradedesk.domain.QuickOrderForms
 import com.defitracker.app.tradedesk.domain.QuickOrderItem
 import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeForms
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeSymbols
@@ -242,7 +243,7 @@ fun QuickOrderSheet(
                 val unidad = p?.unit ?: ""
                 val nota = p?.nota.orEmpty()
                 Text(
-                    "${TradeBrokers.title(broker)} · $cantidad $unidad · ${formatUsdt(notional)} USDT" +
+                    "${TradeBrokers.title(broker)} · $cantidad $unidad · ${TradeFormat.usdt(notional)} USDT" +
                         if (nota.isEmpty()) "" else " · $nota",
                     color = if (p?.ok == true) TextGray else AppRed,
                     fontSize = 10.sp
@@ -272,7 +273,7 @@ fun QuickOrderSheet(
             rows = buildList {
                 add("Par" to TradeSymbols.display(symbol))
                 add("Lado" to side)
-                add("Margen" to "${formatUsdt(marginValue)} USDT · ${levValue}x")
+                add("Margen" to "${TradeFormat.usdt(marginValue)} USDT · ${levValue}x")
                 add("Tipo" to if (tipo == "Límite") "Límite · ${plainPrice(orderPrice)}" else "Mercado")
                 if (selectedOrder.contains(TradeBrokers.MEXC)) add("Modo" to marginMode)
                 items.forEach { item ->
@@ -390,8 +391,6 @@ private fun quantityUnit(broker: String, contract: MarketContract?): String = wh
     TradeBrokers.MEXC -> "contratos"
     else -> contract?.baseCoin?.ifBlank { "monedas" } ?: "monedas"
 }
-
-private fun formatUsdt(value: Double): String = String.format(Locale.US, "%,.2f", value)
 
 // valor guardado que sirve; si quedó vacío o ilegible, cae al default
 private fun savedNumber(prefs: android.content.SharedPreferences, key: String, default: String): String =

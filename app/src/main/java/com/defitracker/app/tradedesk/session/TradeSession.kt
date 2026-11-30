@@ -556,13 +556,13 @@ class TradeSession @Inject constructor(
             // primero MEXC: su catalogo manda
             for ((clave, contract) in contracts) {
                 if (!clave.startsWith("${TradeBrokers.MEXC}|")) continue
-                val simbolo = TradeSymbols.underscore(contract.symbol)
+                val simbolo = TradeSymbols.mexc(contract.symbol)
                 merged[simbolo] = contract.copy(symbol = simbolo)
             }
             // despues los extras de Bitunix y BingX: solo si MEXC no los trae
             for ((clave, contract) in contracts) {
                 if (clave.startsWith("${TradeBrokers.MEXC}|")) continue
-                val simbolo = TradeSymbols.underscore(contract.symbol)
+                val simbolo = TradeSymbols.mexc(contract.symbol)
                 if (simbolo in merged) continue
                 merged[simbolo] = contract.copy(symbol = simbolo)
             }

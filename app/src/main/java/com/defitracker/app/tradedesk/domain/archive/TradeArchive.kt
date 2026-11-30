@@ -1,6 +1,5 @@
 package com.defitracker.app.tradedesk.domain.archive
 
-import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.model.OperationRow
 import java.io.File
 import java.nio.file.FileAlreadyExistsException
@@ -236,14 +235,26 @@ class TradeArchive(
     private fun isProperSubset(a: Set<String>, b: Set<String>): Boolean =
         a.size < b.size && a.all { it in b }
 
-    // Una fila nueva de MEXC con menos datos que la archivada no la reemplaza.
+    // Una fila nueva con menos datos que la archivada no la reemplaza.
+    //
+    // La cola FIFO de Bitunix/BingX arma la fila con las ordenes que el broker
+    // devolvio en su ventana: si un cierre cae fuera, `TradeOperations.group` emite
+    // la fila a medias (salida 0, pnl 0, fee prorrateada) y el merge la escribia
+    // encima de la completa que ya estaba archivada. Cada refresco de la pagina 1
+    // la volvia a corromper.
+    //
+    // Antes esto solo miraba MEXC `pos|`: el resto de brokers quedaba sin protección.
+    // Se compara contra la archivada por cantidad, precio, salida y pnl.
     private fun lessComplete(new: OperationRow, previous: OperationRow): Boolean {
-        val isMexcPosition = new.exchange == TradeBrokers.MEXC && new.key.startsWith("pos|")
-        if (!isMexcPosition) return false
         if (previous.entry > 0.0 && new.entry <= 0.0) return true
+        if (previous.exit > 0.0 && new.exit <= 0.0) return true
+        if (previous.pnl != 0.0 && new.pnl == 0.0) return true
         return new.qty + 1e-12 < previous.qty ||
             new.openedQty + 1e-12 < previous.openedQty ||
-            new.closedQty + 1e-12 < previous.closedQty
+            new.closedQty + 1e-12 < previous.closedQty ||
+            new.exit + 1e-12 < previous.exit ||
+            new.pnl + 1e-10 < previous.pnl ||
+            new.fee + 1e-10 < previous.fee
     }
 
     // El conjunto de ordenes de la fila es subconjunto estricto de otra archivada.

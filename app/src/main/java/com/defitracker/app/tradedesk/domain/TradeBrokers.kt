@@ -1,6 +1,7 @@
 package com.defitracker.app.tradedesk.domain
 
 import com.defitracker.app.core.Brokers
+import java.util.Locale
 
 // Ids de la mesa: los nombres que usan las APIs privadas de cada broker.
 // Los titulos visibles salen del catalogo unico de la app (core/Brokers.kt).
@@ -17,5 +18,13 @@ object TradeBrokers {
         BITUNIX -> Brokers.BITUNIX
         BINGX -> Brokers.BINGX
         else -> id.orEmpty()
+    }
+
+    // inicial para el chip del chart cuando se muestran varios brokers a la vez
+    fun initial(id: String?): String = when (id) {
+        MEXC -> "M"
+        BITUNIX -> "U"
+        BINGX -> "B"
+        else -> id?.take(1)?.uppercase(Locale.US) ?: "?"
     }
 }

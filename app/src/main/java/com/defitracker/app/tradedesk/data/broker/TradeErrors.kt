@@ -1,5 +1,7 @@
 package com.defitracker.app.tradedesk.data.broker
 
+import com.defitracker.app.tradedesk.domain.TradeBrokers
+
 // Error de negocio de un broker: viene con HTTP 200 dentro del cuerpo.
 // El codigo se conserva porque algunos errores se reintentan (5004 de MEXC).
 class TradeBrokerError(
@@ -36,9 +38,9 @@ object TradeErrors {
 
     // el mensaje de IP no autorizada, por broker
     fun ipNotAuthorized(broker: String): String = when (broker) {
-        "mexc" -> "Tu IP no esta autorizada en MEXC. Agrega la IP actual al whitelist de la key."
-        "bingx" -> "Tu IP no esta autorizada en BingX. Agrega la IP actual al whitelist de la key."
-        "bitunix" -> "Tu IP no esta autorizada en Bitunix. Agrega la IP actual al whitelist de la key."
+        TradeBrokers.MEXC -> "Tu IP no esta autorizada en MEXC. Agrega la IP actual al whitelist de la key."
+        TradeBrokers.BINGX -> "Tu IP no esta autorizada en BingX. Agrega la IP actual al whitelist de la key."
+        TradeBrokers.BITUNIX -> "Tu IP no esta autorizada en Bitunix. Agrega la IP actual al whitelist de la key."
         else -> "Tu IP no esta autorizada en el broker. Agrega la IP actual al whitelist de la key."
     }
 }
