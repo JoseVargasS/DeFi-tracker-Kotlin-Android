@@ -368,6 +368,24 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   its own chip. Both FVG bands (`FVG·<TF>+…`) and OB bands (`OB·<TF>+…`) use the same unified
   dark chip placed outside to the right edge of the band, wrapping to two lines when horizontal
   space is tight, and sharing the same collision list so simple and confluence chips never overlap.
+- **SMC tags anchor outside the candle, never on it** — `pointValuesToPixel` returns the pixel of
+  the candle's **centre**, not its border. The zone box therefore used to stop at the centre and
+  the candle stuck out half a body past it (it read as an extra painted strip), and the tag
+  started 4 px right of the centre, i.e. on top of the last candle. Every place that draws a zone
+  or a confluence band now goes through `smcZoneRightEdge(endX, halfBar)` for the box and
+  `smcTagAnchor(...)` for the tag, which adds `SMC_TAG_GAP = 10f` of air after the border.
+  `halfBar` is measured once per frame from two transformer points, so it follows the zoom.
+  `drawSmcForeground` clips to `width` instead of `contentRight` so a tag that reaches the right
+  edge is still drawn. `smcTagAnchor`/`smcZoneRightEdge` are the contract: `SmcTagAnchorTest`.
+- **One chip in the whole chart** — every single-line tag (axis prices, MA timeframes, crosshair,
+  measure tool, drawings, planned positions, volume POC, RSI divergence) is drawn through
+  `drawChartChip` (`chart/ChartChips.kt`): one radius (4f), one text pad (7f), the baseline
+  vertically centered, and the paint's `textAlign` decides whether the text is left/center/right.
+  BOS/CHoCH/EQH/EQL use the same helper, so structure labels carry the dark chip too. The
+  exceptions that keep their own geometry are the deliberate ones: the two-line live-price pill,
+  the history-start chip (dinosaur icon), the `+` quick-order button, the two-line crosshair
+  price/percent tag, the broker TP/SL/BE touch chips (they are buttons, sized in dp), and
+  `drawBoxTag` (SMC two-line with its collision pool).
 - **OB multi-TF** — the higher TFs (up to 5) are fetched when the OB layer is on, not only for
   the FVG. `detectObConfluenceMultiTF` looks for an order block of a higher TF that overlaps a
   live OB of the chart: the overlap is drawn as a grey band under the box (same idea as the FVG

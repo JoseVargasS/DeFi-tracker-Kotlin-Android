@@ -194,8 +194,7 @@ internal fun PriceCombinedChart.drawFibPendingHint(canvas: Canvas, candles: List
     val ll = (p[0] + 10f).coerceIn(contentLeft + 4f, (contentRight - lw2 - 4f).coerceAtLeast(contentLeft + 4f))
     val lt = (p[1] - lh2 - 10f).coerceIn(contentTop + 4f, (contentBottom - lh2 - 4f).coerceAtLeast(contentTop + 4f))
     yTagRect.set(ll, lt, ll + lw2, lt + lh2)
-    canvas.drawRoundRect(yTagRect, 5f, 5f, selectionLabelPaint)
-    canvas.drawText(label, ll + 9f, lt + lh2 - 8f, selectionTextPaint)
+    drawChartChip(canvas, label, selectionTextPaint, selectionLabelPaint, yTagRect)
 }
 
 // ─── SMC ───

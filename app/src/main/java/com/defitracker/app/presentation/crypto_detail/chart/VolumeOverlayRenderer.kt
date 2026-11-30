@@ -177,8 +177,7 @@ internal fun PriceCombinedChart.drawFixedRangeVolumeProfile(
     val labelLeft = (contentRight - labelWidth - 6f).coerceAtLeast(contentLeft + 6f)
     val labelTop = (pocY - labelHeight - 4f).coerceIn(contentTop + 4f, (contentBottom - labelHeight - 4f).coerceAtLeast(contentTop + 4f))
     yTagRect.set(labelLeft, labelTop, labelLeft + labelWidth, labelTop + labelHeight)
-    canvas.drawRoundRect(yTagRect, 5f, 5f, selectionLabelPaint)
-    canvas.drawText(label, labelLeft + paddingX, labelTop + labelHeight - paddingY - 4f, selectionTextPaint)
+    drawChartChip(canvas, label, selectionTextPaint, selectionLabelPaint, yTagRect)
 }
 
 

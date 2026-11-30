@@ -60,8 +60,7 @@ internal fun PriceCombinedChart.drawAxisPriceChip(canvas: Canvas, price: Double,
     yTagRect.set(left, chipTop, left + w, chipTop + h)
     val previousColor = drawLabelPaint.color
     drawLabelPaint.color = GraphicsColor.WHITE
-    canvas.drawRoundRect(yTagRect, 3f, 3f, drawChipPaint)
-    canvas.drawText(txt, left + 6f, chipTop + h - 6f, drawLabelPaint)
+    drawChartChip(canvas, txt, drawLabelPaint, drawChipPaint, yTagRect, radius = 4f, padX = 6f)
     drawLabelPaint.color = previousColor
 }
 
@@ -205,9 +204,8 @@ internal fun PriceCombinedChart.drawMaTfTags(canvas: Canvas, candles: List<Candl
         canvas.drawLine(kx, cy, tagLeft, cy, maTagDashPaint)
         val ty = cy - th / 2f
         yTagRect.set(tagLeft, ty, tagRight, ty + th)
-        canvas.drawRoundRect(yTagRect, 4f, 4f, drawChipPaint)
         maTagTextPaint.color = t.color
-        canvas.drawText(t.text, tagLeft + 8f, ty + th - 7f, maTagTextPaint)
+        drawChartChip(canvas, t.text, maTagTextPaint, drawChipPaint, yTagRect)
     }
     maTagTextPaint.color = GraphicsColor.WHITE
 }
@@ -422,6 +420,7 @@ internal fun PriceCombinedChart.drawPriceChart(canvas: Canvas) {
         contentRight + maxWidth + 20f - offsetRight,
         py + tagGap + (lineHeight * 2) + 4f
     )
+    // dos lineas: el helper solo cubre una, aqui se pinta el precio y el % a mano
     canvas.drawRoundRect(yTagRect, 4f, 4f, tagBackgroundPaint)
     canvas.drawText(priceText, yTagRect.centerX(), py + tagGap + thY + 2f, tagTextPaint)
     canvas.drawText(pctText, yTagRect.centerX(), py + tagGap + (thY * 2) + 10f, tagTextPaint)
@@ -434,8 +433,7 @@ internal fun PriceCombinedChart.drawPriceChart(canvas: Canvas) {
     }
     val twX = tagTextPaint.measureText(dateText)
     xTagRect.set(px - twX/2 - 10f, contentBottom, px + twX/2 + 10f, contentBottom + thY + 16f)
-    canvas.drawRoundRect(xTagRect, 4f, 4f, tagBackgroundPaint)
-    canvas.drawText(dateText, xTagRect.centerX(), xTagRect.centerY() + thY/3, tagTextPaint)
+    drawChartChip(canvas, dateText, tagTextPaint, tagBackgroundPaint, xTagRect, padX = 10f)
 }
 
 

@@ -79,8 +79,7 @@ internal fun PriceCombinedChart.drawPositionLabel(canvas: Canvas, text: String, 
     val ly = (y - h / 2f).coerceIn(contentTop + 4f, (contentBottom - h - 4f).coerceAtLeast(contentTop + 4f))
     yTagRect.set(lx, ly, lx + w, ly + h)
     selectionLabelPaint.color = bg
-    canvas.drawRoundRect(yTagRect, 5f, 5f, selectionLabelPaint)
-    canvas.drawText(text, lx + 9f, ly + h - 8f, selectionTextPaint)
+    drawChartChip(canvas, text, selectionTextPaint, selectionLabelPaint, yTagRect)
 }
 
 // chip con el valor en el eje Y, como la linea de entrada
@@ -99,8 +98,7 @@ internal fun PriceCombinedChart.drawPosYTag(canvas: Canvas, price: Double, bg: I
     val ly = (pts[1] - h / 2f).coerceIn(contentTop, (contentBottom - h).coerceAtLeast(contentTop))
     yTagRect.set(rx, ly, rx + w, ly + h)
     selectionLabelPaint.color = bg
-    canvas.drawRoundRect(yTagRect, 4f, 4f, selectionLabelPaint)
-    canvas.drawText(txt, rx + 8f, ly + h - 7f, selectionTextPaint)
+    drawChartChip(canvas, txt, selectionTextPaint, selectionLabelPaint, yTagRect)
 }
 
 internal fun PriceCombinedChart.drawSinglePosition(canvas: Canvas, _candles: List<CandleData>, o: PositionOverlay, selected: Boolean) {

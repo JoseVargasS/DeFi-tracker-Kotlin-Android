@@ -310,8 +310,7 @@ fun RsiChart(
                                     (p2[1] - chipH - 4f).coerceIn(contentTop, (contentBottom - chipH).coerceAtLeast(contentTop))
                                 }
                                 divRect.set(lx, ly, lx + w, ly + chipH)
-                                canvas.drawRoundRect(divRect, 4f, 4f, divChipPaint)
-                                canvas.drawText(label, lx + 7f, ly + chipH - 6f, labelPaint)
+                                drawChartChip(canvas, label, labelPaint, divChipPaint, divRect)
                             }
                         }
                     }

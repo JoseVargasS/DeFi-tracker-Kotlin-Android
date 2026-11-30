@@ -35,8 +35,7 @@ internal fun PriceCombinedChart.drawPriceRangeSelection(canvas: Canvas, candles:
         val labelLeft = (x + 8f).coerceIn(contentLeft + 4f, (contentRight - labelWidth - 4f).coerceAtLeast(contentLeft + 4f))
         val labelTop = (y - labelHeight - 8f).coerceIn(contentTop + 4f, (contentBottom - labelHeight - 4f).coerceAtLeast(contentTop + 4f))
         yTagRect.set(labelLeft, labelTop, labelLeft + labelWidth, labelTop + labelHeight)
-        canvas.drawRoundRect(yTagRect, 5f, 5f, selectionLabelPaint)
-        canvas.drawText(label, labelLeft + 9f, labelTop + labelHeight - 8f, selectionTextPaint)
+        drawChartChip(canvas, label, selectionTextPaint, selectionLabelPaint, yTagRect)
         // precio del punto en el eje Y pa' medir con referencia real
         val chipH = drawLabelPaint.textSize + 8f
         drawAxisPriceChip(canvas, selection.startPrice, y - chipH / 2f)
@@ -118,8 +117,7 @@ internal fun PriceCombinedChart.drawPriceRangeSelection(canvas: Canvas, candles:
     val labelLeft = (rightX - labelWidth).coerceIn(contentLeft + 4f, (contentRight - labelWidth - 4f).coerceAtLeast(contentLeft + 4f))
     val labelTop = (adjustedTop - labelHeight - 6f).coerceIn(contentTop + 4f, (contentBottom - labelHeight - 4f).coerceAtLeast(contentTop + 4f))
     yTagRect.set(labelLeft, labelTop, labelLeft + labelWidth, labelTop + labelHeight)
-    canvas.drawRoundRect(yTagRect, 5f, 5f, selectionLabelPaint)
-    canvas.drawText(label, labelLeft + 9f, labelTop + labelHeight - 8f, selectionTextPaint)
+    drawChartChip(canvas, label, selectionTextPaint, selectionLabelPaint, yTagRect)
 }
 
 internal fun PriceCombinedChart.measureHitTest(x: Float, y: Float): Int {

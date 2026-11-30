@@ -13,6 +13,18 @@ import com.defitracker.app.presentation.crypto_detail.*
 private const val SMC_TAG_PAD_X = 14f
 private const val SMC_TAG_PAD_Y = 6f
 
+// Aire entre el borde derecho de la vela y el tag. Sin esto el tag arrancaba
+// dentro de la ultima vela: pointValuesToPixel da su CENTRO, no su borde.
+internal const val SMC_TAG_GAP = 10f
+
+// Borde derecho real de la vela cuyo centro cae en `endXPx`. La caja de una zona
+// terminaba en el centro, asi que la vela asomaba medio cuerpo fuera de ella y
+// parecia una franja pintada aparte.
+internal fun smcZoneRightEdge(endXPx: Float, halfBar: Float): Float = endXPx + halfBar
+
+// Ancla del tag: fuera de la vela y con aire, nunca encima.
+internal fun smcTagAnchor(rightEdge: Float, gap: Float = SMC_TAG_GAP): Float = rightEdge + gap
+
 internal fun PriceCombinedChart.drawSmcBackground(
     canvas: Canvas,
     candles: List<CandleData>,
@@ -82,8 +94,17 @@ internal fun PriceCombinedChart.drawSmcForeground(
     val contentBottom = viewPortHandler.contentBottom()
     if (contentRight <= contentLeft || contentBottom <= contentTop) return
 
+    // ancho de la vela: pointValuesToPixel devuelve el centro, no el borde
+    val pxA = floatArrayOf(0f, 0f)
+    val pxB = floatArrayOf(1f, 0f)
+    trans.pointValuesToPixel(pxA)
+    trans.pointValuesToPixel(pxB)
+    val halfBar = abs(pxB[0] - pxA[0]) / 2f
+
     canvas.save()
-    canvas.clipRect(contentLeft, contentTop, contentRight, contentBottom)
+    // los tags viven a la derecha de contentRight cuando la vela llega al borde:
+    // el clip tiene que llegar al ancho de la vista o se recortan
+    canvas.clipRect(contentLeft, contentTop, width.toFloat(), contentBottom)
     try {
     val pt = chartScratchPt
     if (smcPrefs.smcOrderBlocks || smcPrefs.smcFvg) {
@@ -98,7 +119,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 yTagRect.set(
                     startX.coerceIn(contentLeft, contentRight),
                     min(topY, botY),
-                    endX.coerceIn(contentLeft, contentRight),
+                    smcZoneRightEdge(endX, halfBar).coerceIn(contentLeft, contentRight),
                     max(topY, botY)
                 )
                 canvas.drawRect(yTagRect, smcConfluencePaint)
@@ -126,7 +147,8 @@ internal fun PriceCombinedChart.drawSmcForeground(
             val tw = maxLineW + SMC_TAG_PAD_X
             val th = (if (twoLines) 2f * lineH else lineH) + SMC_TAG_PAD_Y
             val maxRight = (contentRight - tw - 4f).coerceAtLeast(contentLeft)
-            val lx = (anchorRight + 4f).coerceIn(contentLeft, maxRight)
+            // el ancla ya viene con el aire puesto (smcTagAnchor): no se suma nada aca
+            val lx = anchorRight.coerceIn(contentLeft, maxRight)
             if (lx + tw > contentRight) return
             var ly = (min(topY, botY) + 2f)
                 .coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
@@ -173,10 +195,12 @@ internal fun PriceCombinedChart.drawSmcForeground(
             pt[0] = e.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
             pt[0] = 0f; pt[1] = z.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
             pt[0] = 0f; pt[1] = z.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
+            // la caja llega hasta el BORDE de la ultima vela, no a su centro: si no, la
+            // vela asoma medio cuerpo fuera y parece una franja pintada aparte
             yTagRect.set(
                 min(startX, endX).coerceIn(contentLeft, contentRight),
                 min(topY, botY),
-                max(startX, endX).coerceIn(contentLeft, contentRight),
+                smcZoneRightEdge(endX, halfBar).coerceIn(contentLeft, contentRight),
                 max(topY, botY)
             )
             val paint = when {
@@ -214,7 +238,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 line1 = "$tagPrefix·${stateRef.value.selectedInterval}",
                 line2 = "",
                 tagPaint = tagPaint,
-                anchorRight = endX,
+                anchorRight = smcTagAnchor(smcZoneRightEdge(endX, halfBar)),
                 topY = topY,
                 botY = botY
             )
@@ -243,7 +267,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                     line1 = "OB·${stateRef.value.selectedInterval}",
                     line2 = extraTfs,
                     tagPaint = tagPaint,
-                    anchorRight = endX,
+                    anchorRight = smcTagAnchor(smcZoneRightEdge(endX, halfBar)),
                     topY = topY,
                     botY = botY
                 )
@@ -261,7 +285,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 yTagRect.set(
                     startX.coerceIn(contentLeft, contentRight),
                     min(topY, botY),
-                    endX.coerceIn(contentLeft, contentRight),
+                    smcZoneRightEdge(endX, halfBar).coerceIn(contentLeft, contentRight),
                     max(topY, botY)
                 )
                 canvas.drawRect(yTagRect, smcConfluencePaint)
@@ -273,7 +297,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                     line1 = "FVG·$ownTf",
                     line2 = extraTfs,
                     tagPaint = smcConfluenceTagPaint,
-                    anchorRight = endX,
+                    anchorRight = smcTagAnchor(smcZoneRightEdge(endX, halfBar)),
                     topY = topY,
                     botY = botY
                 )
@@ -377,8 +401,7 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 lineEndX, py, linePaint
             )
             yTagRect.set(lx, ly, lx + w, ly + h)
-            canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
-            canvas.drawText(label, lx + 7f, ly + h - 6f, labelPaint)
+            drawChartChip(canvas, label, labelPaint, smcChipPaint, yTagRect)
         }
     }
     } finally {
@@ -386,7 +409,8 @@ internal fun PriceCombinedChart.drawSmcForeground(
     }
 }
 
-// chip oscuro para que el tag se lea sobre las velas
+// etiqueta de estructura (BOS/CHoCH/EQH/EQL): mismo chip que las zonas, si no
+// el texto pelado se pierde donde el OB/FVG de al lado si se lee
 internal fun PriceCombinedChart.drawSmcChip(
     canvas: Canvas,
     label: String,
@@ -400,8 +424,8 @@ internal fun PriceCombinedChart.drawSmcChip(
     contentBottom: Float,
     placeLeft: Boolean = false
 ) {
-    val w = labelPaint.measureText(label) + 4f
-    val h = labelPaint.textSize + 4f
+    val w = labelPaint.measureText(label) + 14f
+    val h = labelPaint.textSize + 12f
     val lx = if (placeLeft) {
         (anchorX - w - 4f).coerceIn(contentLeft, (contentRight - w).coerceAtLeast(contentLeft))
     } else {
@@ -412,7 +436,8 @@ internal fun PriceCombinedChart.drawSmcChip(
     } else {
         (anchorY + 4f).coerceIn(contentTop, (contentBottom - h).coerceAtLeast(contentTop))
     }
-    canvas.drawText(label, lx, ly + h - 4f, labelPaint)
+    yTagRect.set(lx, ly, lx + w, ly + h)
+    drawChartChip(canvas, label, labelPaint, smcChipPaint, yTagRect)
 }
 
 internal fun PriceCombinedChart.trimRatio(r: Float): String {

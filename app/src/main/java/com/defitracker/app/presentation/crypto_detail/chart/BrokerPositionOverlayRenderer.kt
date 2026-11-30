@@ -5,6 +5,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Color as AndroidColor
+import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradePnl
 import com.defitracker.app.tradedesk.domain.TradeTpsl
 import com.defitracker.app.tradedesk.domain.TradeSymbols
@@ -48,7 +49,7 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
         if (entryY in top..bottom) {
             brokerEntryPaint.color = color
             canvas.drawLine(left, entryY, right, entryY, brokerEntryPaint)
-            val brokerInitial = when (position.exchange) { "mexc" -> "M"; "bitunix" -> "U"; "bingx" -> "B"; else -> position.exchange.take(1).uppercase(Locale.US) }
+            val brokerInitial = TradeBrokers.initial(position.exchange)
             val prefix = if (multiple) "$brokerInitial " else ""
             val pct = if (position.margin > 0.0) pnl / position.margin * 100.0 else Double.NaN
             val pnlText = String.format(Locale.US, "%+.2f USDT", pnl)

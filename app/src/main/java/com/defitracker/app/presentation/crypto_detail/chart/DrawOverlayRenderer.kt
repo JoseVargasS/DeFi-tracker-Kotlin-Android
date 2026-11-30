@@ -318,8 +318,7 @@ internal fun PriceCombinedChart.drawSingleDraw(canvas: Canvas, candles: List<Can
             val rx = (contentRight - w).coerceAtLeast(contentLeft)
             val ly = (s.y - h / 2f).coerceIn(contentTop, (contentBottom - h).coerceAtLeast(contentTop))
             yTagRect.set(rx, ly, rx + w, ly + h)
-            canvas.drawRoundRect(yTagRect, 4f, 4f, drawChipPaint)
-            canvas.drawText(label, rx + 8f, ly + h - 7f, drawLabelPaint)
+            drawChartChip(canvas, label, drawLabelPaint, drawChipPaint, yTagRect)
         }
     }
     if (o.label.isNotBlank()) {
