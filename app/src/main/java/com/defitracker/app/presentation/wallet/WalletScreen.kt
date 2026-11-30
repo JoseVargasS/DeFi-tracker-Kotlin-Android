@@ -30,11 +30,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.defitracker.app.R
 import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
+import com.defitracker.app.presentation.crypto_detail.formatTokenAmount
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
+import com.defitracker.app.ui.theme.ChainColors
 import com.defitracker.app.ui.theme.Geist
 import com.defitracker.app.ui.theme.GeistTnum
+import java.math.BigDecimal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -383,13 +386,7 @@ fun ChainCard(chainName: String, assets: List<com.defitracker.app.data.remote.dt
     val chainTotal = remember(assets) {
         assets.sumOf { (it.amount ?: 0.0) * (it.price ?: 0.0) }
     }
-    val chainColor = when (chainName) {
-        "Ether" -> Color(0xFF627EEA)
-        "BSC" -> Color(0xFFF3BA2F)
-        "Base" -> Color(0xFF0052FF)
-        "Polygon" -> Color(0xFF8247E5)
-        else -> Color.Gray
-    }
+    val chainColor = ChainColors.of(chainName)
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -414,7 +411,7 @@ fun ChainCard(chainName: String, assets: List<com.defitracker.app.data.remote.dt
                     Text(text = chainName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 Text(
-                    text = "Total $chainName: $${String.format("%,.2f", chainTotal)}",
+                    text = "Total $chainName: $${formatPriceForChart(chainTotal)}",
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -473,7 +470,7 @@ fun AssetRow(asset: com.defitracker.app.data.remote.dto.CoinStatsBalanceDto) {
 
         // Amount
         Text(
-            text = String.format("%.4f", asset.amount ?: 0.0),
+            text = formatTokenAmount(BigDecimal(asset.amount ?: 0.0)),
             color = Color.White,
             fontSize = 12.sp,
             style = GeistTnum,

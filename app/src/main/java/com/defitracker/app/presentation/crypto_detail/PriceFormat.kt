@@ -72,3 +72,12 @@ fun formatRepositoryPrice(price: Double): String = when {
     price < 10.0 -> String.format(java.util.Locale.US, "%.4f", price)
     else -> String.format(java.util.Locale.US, "%.2f", price)
 }
+
+// monto de un token en balances e historial: precision adaptativa, sin ceros de cola
+fun formatTokenAmount(value: java.math.BigDecimal): String {
+    if (value.signum() == 0) return "0"
+    val abs = value.abs()
+    // polvo visible: un 0.00 mentiroso para PEPE o SHIB no dice nada
+    if (abs < java.math.BigDecimal("0.000001")) return "<0.000001"
+    return formatPriceForChart(abs.toDouble())
+}

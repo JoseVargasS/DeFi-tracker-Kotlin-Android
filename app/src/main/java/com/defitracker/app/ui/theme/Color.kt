@@ -3,6 +3,7 @@ package com.defitracker.app.ui.theme
 import androidx.compose.ui.graphics.Color
 
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.Chains
 
 val Black = Color(0xFF000000)
 val DarkGray = Color(0xFF0A0A0A)
@@ -67,6 +68,28 @@ object BrokerColors {
         Brokers.BINGX -> BingX
         Brokers.MEXC -> Mexc
         else -> Binance
+    }
+}
+
+// colores de cadena: uno solo para Balances e Historial. Las llaves vienen de core/Chains.kt
+object ChainColors {
+    val Base = Color(0xFF0052FF)
+    val Ethereum = Color(0xFF627EEA)
+    val Bsc = Color(0xFFF3BA2F)
+    val Polygon = Color(0xFF8247E5)
+    val Arbitrum = Color(0xFF28A0F0)
+    val Optimism = Color(0xFFFF4F4F)
+    val Solana = Color(0xFF14F195)
+
+    fun of(name: String?): Color = when (name) {
+        Chains.BASE -> Base
+        Chains.ETHEREUM -> Ethereum
+        Chains.BSC -> Bsc
+        Chains.POLYGON -> Polygon
+        Chains.ARBITRUM -> Arbitrum
+        Chains.OPTIMISM -> Optimism
+        Chains.SOLANA -> Solana
+        else -> Color.Gray
     }
 }
 

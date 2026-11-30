@@ -2,6 +2,7 @@ package com.defitracker.app.presentation.crypto_detail
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.math.BigDecimal
 
 class PriceFormatTest {
     @Test
@@ -45,5 +46,14 @@ class PriceFormatTest {
         assertEquals("0.100000", formatRepositoryPrice(0.1))
         assertEquals("1.2000", formatRepositoryPrice(1.2))
         assertEquals("10.00", formatRepositoryPrice(10.0))
+    }
+
+    @Test
+    fun `token amount keeps dust visible and normalizes whole numbers`() {
+        // polvo: antes la wallet lo aplastaba a 0,0000 con un %.4f fijo
+        assertEquals("<0.000001", formatTokenAmount(BigDecimal("0.00000012")))
+        assertEquals("9.00", formatTokenAmount(BigDecimal("9")))
+        assertEquals("1,000.00", formatTokenAmount(BigDecimal("1000")))
+        assertEquals("0", formatTokenAmount(BigDecimal("0")))
     }
 }

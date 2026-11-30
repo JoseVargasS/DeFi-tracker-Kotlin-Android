@@ -53,10 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.defitracker.app.data.remote.dto.EtherscanTransactionDto
+import com.defitracker.app.core.Chains
 import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
+import com.defitracker.app.presentation.crypto_detail.formatTokenAmount
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.CardBg
+import com.defitracker.app.ui.theme.ChainColors
 import com.defitracker.app.ui.theme.Geist
 import com.defitracker.app.ui.theme.GeistTnum
 import com.defitracker.app.ui.theme.TextGray
@@ -74,7 +77,7 @@ fun TransactionsScreen(
     val groupedTransactions = remember(state.transactions) {
         state.transactions
             .groupBy { it.network ?: "Unknown" }
-            .toSortedMap(compareBy { networkOrder(it) })
+            .toSortedMap(compareBy { Chains.rank(it) })
     }
 
     LazyColumn(
@@ -304,7 +307,7 @@ private fun NetworkSectionHeader(
                 modifier = Modifier
                     .size(10.dp)
                     .clip(CircleShape)
-                    .background(networkColor(network))
+                    .background(ChainColors.of(network))
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(network, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -356,12 +359,12 @@ private fun TransactionRow(tx: EtherscanTransactionDto, userAddress: String) {
                         Text(direction, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
-                            color = networkColor(tx.network ?: "").copy(alpha = 0.16f),
+                            color = ChainColors.of(tx.network).copy(alpha = 0.16f),
                             shape = CircleShape
                         ) {
                             Text(
                                 text = tx.network ?: "Unknown",
-                                color = networkColor(tx.network ?: ""),
+                                color = ChainColors.of(tx.network),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -373,7 +376,7 @@ private fun TransactionRow(tx: EtherscanTransactionDto, userAddress: String) {
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "${if (isSent) "-" else "+"}${amount.formatTokenAmount()}",
+                        text = "${if (isSent) "-" else "+"}${formatTokenAmount(amount)}",
                         color = directionColor,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
@@ -435,14 +438,6 @@ private fun String.toAmount(decimals: String?): BigDecimal {
     return rawValue.divide(BigDecimal.TEN.pow(scale), 18, RoundingMode.DOWN).stripTrailingZeros()
 }
 
-private fun BigDecimal.formatTokenAmount(): String {
-    if (signum() == 0) return "0"
-    val abs = abs()
-    // polvo visible: igual que AGENTS pide precision adaptativa, no un 0.00 engañoso
-    if (abs < BigDecimal("0.000001")) return "<0.000001"
-    return formatPriceForChart(abs.toDouble())
-}
-
 private fun String.formatTimestamp(): String {
     val seconds = toLongOrNull() ?: return "Unknown date"
     val formatter = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
@@ -455,29 +450,3 @@ private fun String.shortAddress(): String {
 }
 
 private fun String.shortHash(): String = if (length <= 14) this else "${take(8)}...${takeLast(6)}"
-
-private fun networkColor(network: String): Color {
-    return when (network) {
-        "Ethereum" -> Color(0xFF627EEA)
-        "BSC" -> Color(0xFFF3BA2F)
-        "Base" -> Color(0xFF4C8DFF)
-        "Optimism" -> Color(0xFFFF4F4F)
-        "Polygon" -> Color(0xFF8247E5)
-        "Arbitrum" -> Color(0xFF28A0F0)
-        "Solana" -> Color(0xFF14F195)
-        else -> TextGray
-    }
-}
-
-private fun networkOrder(network: String): Int {
-    return when (network) {
-        "Base" -> 0
-        "Ethereum" -> 1
-        "BSC" -> 2
-        "Polygon" -> 3
-        "Arbitrum" -> 4
-        "Optimism" -> 5
-        "Solana" -> 6
-        else -> 99
-    }
-}

@@ -3,7 +3,8 @@
 Audience: agents (or humans) touching any UI, especially the chart. This app is a dark
 trading UI: information density and numeric legibility come before decoration.
 
-State: reflects `main` after the multi-broker scanner (2026-11-12).
+State: reflects `main` after the multi-broker scanner (2026-11-12) and the chain/chip
+deduplication (2026-11-29).
 
 > Rules live in `AGENTS.md`. This document is the inventory behind them: which token exists,
 > where it lives, what is tuned by hand, and what is known visual debt. If the two disagree,
@@ -85,6 +86,23 @@ These are UI tokens, not official brand colors. Chip recipe: background
 that is already tracked shows `.08f` background and `.45f` text and is not clickable.
 Search rows are `44.dp` tall (one row per pair, chips on the right) so ~10 results fit
 without scrolling; do not grow them back into two-line rows.
+
+### 2.2 Chain colors (Balances, Transacciones)
+
+`ui/theme/Color.kt` → `ChainColors`, used by the chain dot, the header and the network pill.
+Ids, labels and order live in `core/Chains.kt`; these hexes live here only. Balances and
+Transacciones share both catalogs: a chain cannot have two names or two colors depending on
+the screen.
+
+| Chain | Token | Hex |
+|---|---|---|
+| Base | `ChainColors.Base` | `#0052FF` |
+| Ethereum | `ChainColors.Ethereum` | `#627EEA` |
+| BSC | `ChainColors.Bsc` | `#F3BA2F` |
+| Polygon | `ChainColors.Polygon` | `#8247E5` |
+| Arbitrum | `ChainColors.Arbitrum` | `#28A0F0` |
+| Optimism | `ChainColors.Optimism` | `#FF4F4F` |
+| Solana | `ChainColors.Solana` | `#14F195` |
 
 ---
 
