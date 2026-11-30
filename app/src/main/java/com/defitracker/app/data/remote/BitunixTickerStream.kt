@@ -80,16 +80,19 @@ class BitunixTickerStream(
         onEvent: (BitunixEvent) -> Unit
     ) {
         val done = CompletableDeferred<Unit>()
+        val lastMessageAt = AtomicLong(System.currentTimeMillis())
         val request = Request.Builder().url(WS_URL).build()
         coroutineScope {
             val socket: WebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     onOpen()
                     // un solo mensaje con N simbolos: probado con varios
                     webSocket.send(subscribeMessage(symbols))
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     parseEvent(text)?.let(onEvent)
                 }
 
@@ -109,10 +112,13 @@ class BitunixTickerStream(
                     if (!socket.send("PING")) break
                 }
             }
+            // TCP medio-abierto: ni onFailure ni onClosed llegan nunca, el flujo se colgaria
+            val watch = watchSocketLiveness({ socket }, lastMessageAt::get)
             try {
                 done.await()
             } finally {
                 pingJob.cancel()
+                watch.cancel()
                 try {
                     socket.close(1000, null)
                 } catch (_: Exception) {}

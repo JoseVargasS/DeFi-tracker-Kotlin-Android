@@ -15,6 +15,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import com.google.gson.JsonObject
+import java.util.concurrent.atomic.AtomicLong
 
 // tick crudo de MEXC futuros (sub.ticker): ultimo precio, tasa 24h, volumen en contratos
 // y el monto en moneda quote (amount24), que es el volumen real
@@ -59,12 +60,14 @@ class MexcTickerStream(
         onBatch: (Map<String, MexcTick>) -> Unit
     ) {
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val lastMessageAt = AtomicLong(System.currentTimeMillis())
         val request = Request.Builder().url(WS_URL).build()
         // ping de la app: el server tumba conexiones sin trafico a los ~60s.
         // coroutineScope: al salir se cancela el ping solo
         kotlinx.coroutines.coroutineScope {
             val socket: WebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     // un mensaje por simbolo: MEXC acepta varias suscripciones en el mismo
                     // socket (probado con 3 a la vez)
                     symbols.forEach { webSocket.send(subscribeMessage(it)) }
@@ -81,6 +84,7 @@ class MexcTickerStream(
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     parseTick(text)?.let { (symbol, tick) -> onBatch(mapOf(symbol to tick)) }
                 }
 
@@ -92,9 +96,11 @@ class MexcTickerStream(
                     if (!done.isCompleted) done.completeExceptionally(Exception("closed $code $reason"))
                 }
             })
+            val watch = watchSocketLiveness({ socket }, lastMessageAt::get)
             try {
                 done.await()
             } finally {
+                watch.cancel()
                 try {
                     socket.close(1000, null)
                 } catch (_: Exception) {}

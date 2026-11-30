@@ -4,9 +4,16 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import okio.ByteString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
 
 // payloads reales recortados de los sockets: un campo mal escrito compila y devuelve
 // null, que es el bug silencioso que este test evita
@@ -162,5 +169,47 @@ class TickerStreamParsingTest {
         val msg = MexcTickerStream.subscribeMessage("BTC_USDT")
 
         assertEquals("""{"method":"sub.ticker","param":{"symbol":"BTC_USDT"}}""", msg)
+    }
+
+    // El watchdog de liveness es lo unico que saca a un socket de un cuelgue mudo.
+    // Si el umbral se afloja, una red lenta reconecta de mas; si se aprieta, un
+    // socket vivo se cae solo. Los dos casos rompen los precios en vivo.
+    @Test
+    fun `watchdog only cancels once the silence passes the threshold`() {
+        val now = 1_000_000L
+
+        assertFalse(socketIsSilent(now, now, SOCKET_SILENCE_MS))
+        assertFalse(socketIsSilent(now, now + SOCKET_SILENCE_MS - 1, SOCKET_SILENCE_MS))
+        assertTrue(socketIsSilent(now, now + SOCKET_SILENCE_MS, SOCKET_SILENCE_MS))
+        assertTrue(socketIsSilent(now, now + 120_000L, SOCKET_SILENCE_MS))
+    }
+
+    @Test
+    fun `threshold is longer than the client ping interval`() {
+        // OkHttp hace ping cada 20s (AppModule): un socket vivo nunca pasa de ahi en
+        // silencio, asi que 30s solo alcanza a los que estan muertos de verdad
+        assertTrue(SOCKET_SILENCE_MS > 20_000L)
+    }
+
+    // Una fuente sin pares trackeados nunca emite: sin withInitial, combine se queda
+    // esperando su primer valor y el mapa de precios entero no sale nunca.
+    @Test
+    fun `a source with no tracked pairs still lets the map through`() {
+        // misma forma que el withInitial del repositorio, sin soplar una dependencia
+        // de test solo para esto
+        fun <T> Flow<T>.withInitial(value: T): Flow<T> = flow {
+            emit(value)
+            emitAll(this@withInitial)
+        }
+
+        val seeded = flow<String> { }.withInitial("vivo")
+
+        val out = mutableListOf<String>()
+        // collect bloqueante: el flow es finito y sincrono
+        runBlocking(Dispatchers.Unconfined) {
+            seeded.collect { out.add(it) }
+        }
+
+        assertEquals(listOf("vivo"), out)
     }
 }

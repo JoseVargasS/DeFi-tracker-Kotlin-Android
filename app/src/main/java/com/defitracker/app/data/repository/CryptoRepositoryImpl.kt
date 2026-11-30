@@ -3,6 +3,7 @@ package com.defitracker.app.data.repository
 import android.util.Log
 import com.defitracker.app.BuildConfig
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.Chains
 import com.defitracker.app.core.Constants
 import com.defitracker.app.core.Timeframes
 import com.defitracker.app.data.local.TrackedPairDao
@@ -46,6 +47,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.transform
@@ -292,7 +295,19 @@ class CryptoRepositoryImpl @Inject constructor(
                 out
             }
             .catch { logNonFatal("BingX live stream failed", it); emit(HashMap()) }
-        return combine(binance, mexc, bitunix, bingx) { b, m, bu, bg -> b + m + bu + bg }
+        // combine no emite nada hasta que las cuatro fuentes dieron su primer valor, y una
+        // fuente sin pares trackeados nunca emitiria: el mapa entero se quedaba sin salir
+        return combine(
+            binance.withInitial(emptyMap()),
+            mexc.withInitial(emptyMap()),
+            bitunix.withInitial(emptyMap()),
+            bingx.withInitial(emptyMap())
+        ) { b, m, bu, bg -> b + m + bu + bg }
+    }
+
+    private fun <T> Flow<T>.withInitial(value: T): Flow<T> = flow {
+        emit(value)
+        emitAll(this@withInitial)
     }
 
     // el push de BingX no trae el open de 24h: se toma del REST una vez cada 5 min por par.
@@ -615,7 +630,7 @@ class CryptoRepositoryImpl @Inject constructor(
         val apiKey = requireCoinStatsApiKey()
         val results = linkedMapOf<String, List<CoinStatsBalanceDto>>()
 
-        walletBalanceChains.forEachIndexed { index, chain ->
+        chains.forEachIndexed { index, chain ->
             try {
                 if (index > 0) delay(500)
 
@@ -660,7 +675,7 @@ class CryptoRepositoryImpl @Inject constructor(
         val normalizedLimit = limit.coerceIn(TRANSACTION_MIN_DISPLAY_LIMIT, TRANSACTION_MAX_DISPLAY_LIMIT)
         val queryWindow = TransactionQueryWindow.recent(TRANSACTION_QUERY_DAYS)
 
-        transactionChains.forEachIndexed { index, chain ->
+        chains.forEachIndexed { index, chain ->
             try {
                 if (index > 0) delay(TRANSACTION_CHAIN_DELAY_MS)
 
@@ -703,7 +718,7 @@ class CryptoRepositoryImpl @Inject constructor(
 
     private suspend fun syncWalletTransactions(
         address: String,
-        chain: CoinStatsChain,
+        chain: Chains.Chain,
         apiKey: String
     ) {
         val syncKey = "${address.lowercase()}:${chain.id}"
@@ -752,7 +767,7 @@ class CryptoRepositoryImpl @Inject constructor(
 
     private suspend fun waitForWalletTransactionsSync(
         address: String,
-        chain: CoinStatsChain,
+        chain: Chains.Chain,
         apiKey: String
     ) {
         repeat(TRANSACTION_SYNC_STATUS_ATTEMPTS) {
@@ -772,7 +787,7 @@ class CryptoRepositoryImpl @Inject constructor(
 
     private suspend fun getWalletTransactionsForChain(
         address: String,
-        chain: CoinStatsChain,
+        chain: Chains.Chain,
         limit: Int,
         queryWindow: TransactionQueryWindow,
         apiKey: String
@@ -1163,8 +1178,6 @@ class CryptoRepositoryImpl @Inject constructor(
         }
     }
 
-    private data class CoinStatsChain(val id: String, val name: String)
-
     private companion object {
         const val TAG = "CryptoRepository"
         const val CHART_KLINE_PAGE_SIZE = 1000
@@ -1194,25 +1207,8 @@ class CryptoRepositoryImpl @Inject constructor(
         const val TRANSACTION_SYNC_TTL_MS = 60_000L
         const val TRANSACTION_QUERY_DAYS = 365L
 
-        val walletBalanceChains = listOf(
-            CoinStatsChain("ethereum", "Ether"),
-            CoinStatsChain("base-wallet", "Base"),
-            CoinStatsChain("binancesmartchain", "BSC"),
-            CoinStatsChain("solana", "Solana"),
-            CoinStatsChain("optimism", "Optimism"),
-            CoinStatsChain("arbitrum", "Arbitrum"),
-            CoinStatsChain("polygon", "Polygon")
-        )
-
-        val transactionChains = listOf(
-            CoinStatsChain("ethereum", "Ethereum"),
-            CoinStatsChain("base-wallet", "Base"),
-            CoinStatsChain("binancesmartchain", "BSC"),
-            CoinStatsChain("polygon", "Polygon"),
-            CoinStatsChain("arbitrum", "Arbitrum"),
-            CoinStatsChain("optimism", "Optimism"),
-            CoinStatsChain("solana", "Solana")
-        )
+        // una sola lista para balances e historial: mismo id, mismo nombre y mismo orden
+        val chains: List<Chains.Chain> = Chains.ALL
     }
 }
 

@@ -4,7 +4,8 @@ Audience: any agent (or human) touching `data/remote/**`, `data/repository/**`, 
 detail tick loop, or the Pairs screen price flow. Read this before changing an
 endpoint, a cadence, a cache or a fallback.
 
-State: reflects `main` after the multi-broker scanner (2026-11-12).
+State: reflects `main` after the multi-broker scanner (2026-11-12) and the socket
+liveness watchdog (2026-11-30).
 
 > Rules live in `AGENTS.md`. This document explains them: what each source is used
 > for, why an endpoint was chosen, and what it costs. If the two disagree, `AGENTS.md`
@@ -172,6 +173,51 @@ four maps on every push of any socket. Since every stream is per-symbol now, eac
 carries only that source's tracked symbols, so the merge copies a handful of entries
 instead of the ~3,000 it used to copy per second. Keep the `"$symbol-$source"` key and the
 fallback behaviour if you touch it.
+
+---
+
+### 2.3 The liveness watchdog (the anti-freeze rule)
+
+A WebSocket that dies **silently** — half-open TCP, no FIN, no RST, no application close —
+never calls `onFailure` and never calls `onClosed`. OkHttp's WebSocket reader blocks in
+`read()` forever (the read timeout is 0 on this client, `AppModule`), and the app-level
+pings keep "succeeding" locally because `WebSocket.send()` on a dead socket just queues.
+This is what made the app freeze after minimizing or turning the screen off with WiFi: the
+router drops the flow from its NAT table and no RST is generated, so nothing detects it.
+With mobile data the radio handover does produce a failure, which is why it only ever
+happened on WiFi.
+
+Each of the four streams guards it with `watchSocketLiveness`
+(`data/remote/SocketLiveness.kt`): a coroutine that measures the silence since the last
+`onMessage`/`onOpen` and **cancels** the socket after `SOCKET_SILENCE_MS = 30_000`:
+
+```kotlin
+// sin esto, connectOnce se cuelga en done.await() y el while(true) de reintentos
+// jamas corre: ni un log, ni una reconexion, precios congelados para siempre
+val watch = watchSocketLiveness({ socket }, lastMessageAt::get)
+try {
+    done.await()
+} finally {
+    watch.cancel()
+    ...
+}
+```
+
+- `cancel()`, **not** `close(1000, null)`: `close` waits for the peer's close frame, which
+  never arrives on a half-open socket. `cancel()` aborts at once and fires `onFailure`
+  with `IOException("Canceled")`, which lets the existing retry/backoff run.
+- **Closing the watchdog in `finally` is mandatory.** Otherwise the job survives the retry
+  and every lap of `while (true)` leaks another watchdog, and a late `cancel()` from a
+  stale one kills the healthy new socket.
+- 30 s is longer than the 20 s `pingInterval` of the WS client and far longer than the
+  ~1 s tick cadence, so only a truly dead socket is cancelled. `socketIsSilent()` is the
+  pure decision and is covered by `TickerStreamParsingTest`.
+- The retry log (`"Binance stream dropped, retrying"`, and the three others) is the
+  **only** visible proof the watchdog fired. A silent reconnect with no log means it did
+  not fire.
+
+`TradingViewClient` does not need it: it is a one-shot request client, and
+`connectOnce` there is already wrapped in `withTimeout`.
 
 ---
 

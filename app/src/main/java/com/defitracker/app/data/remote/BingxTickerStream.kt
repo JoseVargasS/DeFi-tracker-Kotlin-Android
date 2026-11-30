@@ -19,6 +19,7 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import com.google.gson.JsonObject
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPInputStream
 
 // tick crudo de BingX futuros (@ticker). Solo precio y volumen quote: su `o`/`P` arrancan
@@ -55,10 +56,12 @@ class BingxTickerStream(
         onBatch: (Map<String, BingxTick>) -> Unit
     ) {
         val done = CompletableDeferred<Unit>()
+        val lastMessageAt = AtomicLong(System.currentTimeMillis())
         val request = Request.Builder().url(WS_URL).build()
         coroutineScope {
             val socket: WebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     // una sub por simbolo: la lista separada por comas se acepta y no empuja nada
                     symbols.forEach { webSocket.send(subscribeMessage(it)) }
                     // sin ping cada ~4s el server corta la conexion
@@ -75,10 +78,12 @@ class BingxTickerStream(
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     gunzip(bytes)?.let(::parseTick)?.let(onBatch)
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    lastMessageAt.set(System.currentTimeMillis())
                     // el ack de suscripcion llega sin comprimir
                     parseTick(text)?.let(onBatch)
                 }
@@ -91,9 +96,11 @@ class BingxTickerStream(
                     if (!done.isCompleted) done.completeExceptionally(Exception("closed $code $reason"))
                 }
             })
+            val watch = watchSocketLiveness({ socket }, lastMessageAt::get)
             try {
                 done.await()
             } finally {
+                watch.cancel()
                 try {
                     socket.close(1000, null)
                 } catch (_: Exception) {}

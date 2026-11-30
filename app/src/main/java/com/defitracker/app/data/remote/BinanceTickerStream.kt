@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -16,6 +17,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import com.google.gson.JsonObject
+import java.util.concurrent.atomic.AtomicLong
 
 // tick crudo de Binance spot: precio, open 24h y volumen quote
 data class BinanceTick(val close: Double, val open24h: Double, val quoteVolume: Double)
@@ -54,27 +56,34 @@ class BinanceTickerStream(
         onBatch: (Map<String, BinanceTick>) -> Unit
     ) {
         val done = CompletableDeferred<Unit>()
+        val lastMessageAt = AtomicLong(System.currentTimeMillis())
         val request = Request.Builder().url(streamUrl(symbols)).build()
-        val socket: WebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                val out = parseTicks(text)
-                if (out.isNotEmpty()) onBatch(out)
-            }
+        // coroutineScope: el watchdog de liveness vive solo mientras vive la conexion
+        coroutineScope {
+            val socket: WebSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    lastMessageAt.set(System.currentTimeMillis())
+                    val out = parseTicks(text)
+                    if (out.isNotEmpty()) onBatch(out)
+                }
 
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!done.isCompleted) done.completeExceptionally(t)
-            }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (!done.isCompleted) done.completeExceptionally(t)
+                }
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (!done.isCompleted) done.completeExceptionally(Exception("closed $code $reason"))
-            }
-        })
-        try {
-            done.await()
-        } finally {
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (!done.isCompleted) done.completeExceptionally(Exception("closed $code $reason"))
+                }
+            })
+            val watch = watchSocketLiveness({ socket }, lastMessageAt::get)
             try {
-                socket.close(1000, null)
-            } catch (_: Exception) {}
+                done.await()
+            } finally {
+                watch.cancel()
+                try {
+                    socket.close(1000, null)
+                } catch (_: Exception) {}
+            }
         }
     }
 
