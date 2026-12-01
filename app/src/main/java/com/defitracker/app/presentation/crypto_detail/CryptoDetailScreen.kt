@@ -330,7 +330,6 @@ fun CryptoDetailScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Stacked Charts Area (subs compactos, el protagonista es el chart)
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val areaHpx = with(LocalDensity.current) { maxHeight.toPx() }
                 // X de la cruz en px de columna, la publica el onDraw del chart de precio (OKX)
                 val crossX = remember { mutableFloatStateOf(-1f) }
             Column(
@@ -370,6 +369,54 @@ fun CryptoDetailScreen(
                     (if (prefs.rsiVisible) rsiW else 0f) +
                     (if (prefs.macdVisible) macdW else 0f) +
                     (if (takerPanelVisible) takerW else 0f)
+                val density = LocalDensity.current
+                val divPx = with(density) { DIVIDER_H.toPx() }
+                // mismos numeros que el layout de los subs, para decidir el modo tight
+                val subN = (if (prefs.stochVisible) 1 else 0) +
+                    (if (prefs.rsiVisible) 1 else 0) +
+                    (if (prefs.macdVisible) 1 else 0) +
+                    (if (takerPanelVisible) 1 else 0)
+                val subDivN = (if (prefs.stochVisible && prefs.rsiVisible) 1 else 0) +
+                    (if (prefs.macdVisible && prefs.rsiVisible) 1 else 0) +
+                    (if (prefs.macdVisible && prefs.stochVisible && !prefs.rsiVisible) 1 else 0) +
+                    (if (takerPanelVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) 1 else 0) +
+                    // divisor de cierre: el ultimo panel siempre lleva handle abajo
+                    (if (anySub) 1 else 0)
+                val tightAt = { hpx: Int ->
+                    hpx < with(density) { (72.dp * subN + DIVIDER_H * subDivN).toPx() }
+                }
+                // true solo mientras se arrastra un divisor: cambia el alto, no los datos
+                var isResizing by remember { mutableStateOf(false) }
+                // modo tight congelado desde el toque: si el umbral cruza a mitad del gesto
+                // el Column pasa de weight a scroll fijo y el stack pega un salto
+                var tightHold by remember { mutableStateOf<Boolean?>(null) }
+                // altos medidos de verdad: los divisores reparten contra ESTOS, no contra
+                // el alto de la pantalla (que incluye fila de TFs y paneles ocultos)
+                var stackHpx by remember { mutableIntStateOf(0) }
+                var subsHpx by remember { mutableIntStateOf(0) }
+                val onResizeStart = { isResizing = true; tightHold = tightAt(subsHpx) }
+                val onResizeEnd = { isResizing = false; tightHold = null }
+                // reparte entre el precio y UN sub con un solo clamp
+                fun repartirPrecio(d: Float, sub: Float, setSub: (Float) -> Unit) {
+                    val (p, s) = splitWeightDelta(priceW, sub, d, 1f, 6f, 0.35f, 3f)
+                    priceW = p
+                    setSub(s)
+                }
+                // el panel que queda pegado al fondo: stoch, rsi, macd o taker, el que sea
+                val lastSubW = when {
+                    takerPanelVisible -> takerW
+                    prefs.macdVisible -> macdW
+                    prefs.rsiVisible -> rsiW
+                    else -> stochW
+                }
+                fun setLastSubW(v: Float) {
+                    when {
+                        takerPanelVisible -> takerW = v
+                        prefs.macdVisible -> macdW = v
+                        prefs.rsiVisible -> rsiW = v
+                        else -> stochW = v
+                    }
+                }
                 when {
                     state.candles.isNotEmpty() -> {
                         // fade al montar: suaviza la entrada sin tapar el layout.
@@ -377,29 +424,17 @@ fun CryptoDetailScreen(
                         AnimatedVisibility(
                             visible = true,
                             enter = fadeIn(animationSpec = tween(300)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .alpha((if (chartDim) 0.35f else 1f) * revealAlpha)
+                            modifier = Modifier.weight(1f)
                         ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                        if (state.isLoading) {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp),
-                                color = AppGreen,
-                                trackColor = CardBg
-                            )
-                        }
-                        if (state.error.isNotBlank() && state.candles.isNotEmpty()) {
-                            Text(
-                                text = "Datos temporalmente desactualizados: ${state.error}",
-                                color = AppGold,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                            )
-                        }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                        // el velo va solo sobre el stack: la barra y el aviso quedan legibles
+                        Column(
+                            modifier = Modifier.fillMaxSize()
+                                .alpha((if (chartDim) 0.35f else 1f) * revealAlpha)
+                                // alto real que reparten los weight: el divisor lo usa de
+                                // base para seguir al dedo 1:1 (antes usaba toda la pantalla)
+                                .onSizeChanged { stackHpx = it.height }
+                        ) {
                         Box(modifier = Modifier.weight(priceW).heightIn(min = 240.dp)) {
                             PriceChart(
                                 state = state,
@@ -413,169 +448,199 @@ fun CryptoDetailScreen(
                                 macdChartRef = macdChartRef,
                                 takerChartRef = takerChartRef,
                                 crossX = crossX,
-                                onPositioned = { revealed = true }
+                                onPositioned = { revealed = true },
+                                resizing = isResizing
                             )
                         }
                         if (anySub) {
                             // divisor precio/subs
-                            ChartResizeDivider { dy ->
-                                var d = dy / areaHpx.coerceAtLeast(1f) * (priceW + stochW + rsiW + macdW + takerW)
-                                val np = priceW + d
-                                if (np < 1f) d = 1f - priceW
-                                if (np > 6f) d = 6f - priceW
-                                if (prefs.stochVisible) {
-                                    var ns = stochW - d
-                                    if (ns < 0.35f) { d = stochW - 0.35f; ns = 0.35f }
-                                    if (ns > 3f) { d = stochW - 3f; ns = 3f }
-                                    priceW += d
-                                    stochW = ns
-                                } else if (prefs.rsiVisible) {
-                                    var ns = rsiW - d
-                                    if (ns < 0.35f) { d = rsiW - 0.35f; ns = 0.35f }
-                                    if (ns > 3f) { d = rsiW - 3f; ns = 3f }
-                                    priceW += d
-                                    rsiW = ns
-                                } else if (prefs.macdVisible) {
-                                    var ns = macdW - d
-                                    if (ns < 0.35f) { d = macdW - 0.35f; ns = 0.35f }
-                                    if (ns > 3f) { d = macdW - 3f; ns = 3f }
-                                    priceW += d
-                                    macdW = ns
-                                } else {
-                                    var ns = takerW - d
-                                    if (ns < 0.35f) { d = takerW - 0.35f; ns = 0.35f }
-                                    if (ns > 3f) { d = takerW - 3f; ns = 3f }
-                                    priceW += d
-                                    takerW = ns
-                                }
-                            }
+                            ChartResizeDivider(
+                                onDrag = { dy ->
+                                    // el precio y el primer sub visible se reparten el alto
+                                    val d = weightDeltaForDrag(
+                                        dy,
+                                        (stackHpx - divPx).toFloat(),
+                                        priceW + subsTotalW
+                                    )
+                                    when {
+                                        prefs.stochVisible -> repartirPrecio(d, stochW) { stochW = it }
+                                        prefs.rsiVisible -> repartirPrecio(d, rsiW) { rsiW = it }
+                                        prefs.macdVisible -> repartirPrecio(d, macdW) { macdW = it }
+                                        else -> repartirPrecio(d, takerW) { takerW = it }
+                                    }
+                                },
+                                onDragStart = onResizeStart,
+                                onDragEnd = onResizeEnd
+                            )
                         }
                         // subs en contenedor propio: precio siempre visible, subs con scroll invisible si no entran
                         if (anySub) {
-                            Box(modifier = Modifier.weight(subsTotalW)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(subsTotalW)
+                                    .onSizeChanged { subsHpx = it.height }
+                            ) {
                                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    val subN = (if (prefs.stochVisible) 1 else 0) +
-                                        (if (prefs.rsiVisible) 1 else 0) +
-                                        (if (prefs.macdVisible) 1 else 0) +
-                                        (if (takerPanelVisible) 1 else 0)
-                                    val subDivN = (if (prefs.stochVisible && prefs.rsiVisible) 1 else 0) +
-                                        (if (prefs.macdVisible && prefs.rsiVisible) 1 else 0) +
-                                        (if (prefs.macdVisible && prefs.stochVisible && !prefs.rsiVisible) 1 else 0) +
-                                        (if (takerPanelVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) 1 else 0)
-                                    val tight = maxHeight < 72.dp * subN + 10.dp * subDivN
+                                    // congelado mientras se arrastra: alternar weight/height a
+                                    // mitad del gesto rearma el layout y el stack pega un salto
+                                    val tight = tightHold
+                                        ?: (maxHeight < 72.dp * subN + DIVIDER_H * subDivN)
                                     val sh = { w: Float -> (maxHeight * (w / subsTotalW)).coerceAtLeast(72.dp) }
                                     fun androidx.compose.foundation.layout.ColumnScope.subMod(w: Float): Modifier =
                                         if (tight) Modifier.fillMaxWidth().height(sh(w)) else Modifier.weight(w)
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                    // los paneles viven en su propio Column: el handle de cierre
+                                    // queda fijo abajo y siempre se alcanza, tambien con scroll
                                     Column(
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier
+                                            .weight(1f)
                                             .then(if (tight) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                                     ) {
                         if (prefs.stochVisible) {
                             Box(modifier = subMod(stochW)) {
-                                StochRSIChart(state, stochChartRef, priceChartRef, subRefs)
+                                StochRSIChart(state, stochChartRef, priceChartRef, subRefs, isResizing)
                             }
                         }
                         if (prefs.stochVisible && prefs.rsiVisible) {
-                            // divisor stoch/rsi
-                            ChartResizeDivider { dy ->
-                                var d = dy / areaHpx.coerceAtLeast(1f) * (stochW + rsiW)
-                                val ns = stochW + d
-                                if (ns < 0.35f) d = 0.35f - stochW
-                                if (ns > 3f) d = 3f - stochW
-                                var nr = rsiW - d
-                                if (nr < 0.35f) { d = rsiW - 0.35f; nr = 0.35f }
-                                if (nr > 3f) { d = rsiW - 3f; nr = 3f }
-                                stochW += d
-                                rsiW = nr
-                            }
+                            // divisor stoch/rsi: se reparten el alto real de los subs
+                            ChartResizeDivider(
+                                onDrag = { dy ->
+                                    val d = weightDeltaForDrag(
+                                        dy, (subsHpx - divPx * subDivN).toFloat(), subsTotalW
+                                    )
+                                    val (s, r) = splitWeightDelta(stochW, rsiW, d, 0.35f, 3f, 0.35f, 3f)
+                                    stochW = s
+                                    rsiW = r
+                                },
+                                onDragStart = onResizeStart,
+                                onDragEnd = onResizeEnd
+                            )
                         }
                         if (prefs.rsiVisible) {
                             Box(modifier = subMod(rsiW)) {
-                                RsiChart(state, rsiChartRef, priceChartRef, prefs, subRefs)
+                                RsiChart(state, rsiChartRef, priceChartRef, prefs, subRefs, isResizing)
                             }
                         }
                         if (prefs.macdVisible && prefs.rsiVisible) {
                             // divisor rsi/macd
-                            ChartResizeDivider { dy ->
-                                var d = dy / areaHpx.coerceAtLeast(1f) * (rsiW + macdW)
-                                val nr = rsiW + d
-                                if (nr < 0.35f) d = 0.35f - rsiW
-                                if (nr > 3f) d = 3f - rsiW
-                                var nm = macdW - d
-                                if (nm < 0.35f) { d = macdW - 0.35f; nm = 0.35f }
-                                if (nm > 3f) { d = macdW - 3f; nm = 3f }
-                                rsiW += d
-                                macdW = nm
-                            }
+                            ChartResizeDivider(
+                                onDrag = { dy ->
+                                    val d = weightDeltaForDrag(
+                                        dy, (subsHpx - divPx * subDivN).toFloat(), subsTotalW
+                                    )
+                                    val (r, m) = splitWeightDelta(rsiW, macdW, d, 0.35f, 3f, 0.35f, 3f)
+                                    rsiW = r
+                                    macdW = m
+                                },
+                                onDragStart = onResizeStart,
+                                onDragEnd = onResizeEnd
+                            )
                         }
                         if (prefs.macdVisible && prefs.stochVisible && !prefs.rsiVisible) {
                             // divisor stoch/macd cuando el rsi va apagado
-                            ChartResizeDivider { dy ->
-                                var d = dy / areaHpx.coerceAtLeast(1f) * (stochW + macdW)
-                                val ns = stochW + d
-                                if (ns < 0.35f) d = 0.35f - stochW
-                                if (ns > 3f) d = 3f - stochW
-                                var nm = macdW - d
-                                if (nm < 0.35f) { d = macdW - 0.35f; nm = 0.35f }
-                                if (nm > 3f) { d = macdW - 3f; nm = 3f }
-                                stochW += d
-                                macdW = nm
-                            }
+                            ChartResizeDivider(
+                                onDrag = { dy ->
+                                    val d = weightDeltaForDrag(
+                                        dy, (subsHpx - divPx * subDivN).toFloat(), subsTotalW
+                                    )
+                                    val (s, m) = splitWeightDelta(stochW, macdW, d, 0.35f, 3f, 0.35f, 3f)
+                                    stochW = s
+                                    macdW = m
+                                },
+                                onDragStart = onResizeStart,
+                                onDragEnd = onResizeEnd
+                            )
                         }
                         if (prefs.macdVisible) {
                             Box(modifier = subMod(macdW)) {
-                                MacdChart(state, macdChartRef, priceChartRef, subRefs)
+                                MacdChart(state, macdChartRef, priceChartRef, subRefs, isResizing)
                             }
                         }
                         if (takerPanelVisible && (prefs.stochVisible || prefs.rsiVisible || prefs.macdVisible)) {
                             // divisor ultimo-sub/taker
-                            ChartResizeDivider { dy ->
-                                var d = dy / areaHpx.coerceAtLeast(1f) * (stochW + rsiW + macdW + takerW)
-                                if (prefs.macdVisible) {
-                                    val nm = macdW + d
-                                    if (nm < 0.35f) d = 0.35f - macdW
-                                    if (nm > 3f) d = 3f - macdW
-                                    var nt = takerW - d
-                                    if (nt < 0.35f) { d = takerW - 0.35f; nt = 0.35f }
-                                    if (nt > 3f) { d = takerW - 3f; nt = 3f }
-                                    macdW += d
-                                    takerW = nt
-                                } else if (prefs.rsiVisible) {
-                                    val nr = rsiW + d
-                                    if (nr < 0.35f) d = 0.35f - rsiW
-                                    if (nr > 3f) d = 3f - rsiW
-                                    var nt = takerW - d
-                                    if (nt < 0.35f) { d = takerW - 0.35f; nt = 0.35f }
-                                    if (nt > 3f) { d = takerW - 3f; nt = 3f }
-                                    rsiW += d
-                                    takerW = nt
-                                } else {
-                                    val ns = stochW + d
-                                    if (ns < 0.35f) d = 0.35f - stochW
-                                    if (ns > 3f) d = 3f - stochW
-                                    var nt = takerW - d
-                                    if (nt < 0.35f) { d = takerW - 0.35f; nt = 0.35f }
-                                    if (nt > 3f) { d = takerW - 3f; nt = 3f }
-                                    stochW += d
-                                    takerW = nt
-                                }
-                            }
+                            ChartResizeDivider(
+                                onDrag = { dy ->
+                                    val d = weightDeltaForDrag(
+                                        dy, (subsHpx - divPx * subDivN).toFloat(), subsTotalW
+                                    )
+                                    val arriba = when {
+                                        prefs.macdVisible -> macdW
+                                        prefs.rsiVisible -> rsiW
+                                        else -> stochW
+                                    }
+                                    val (a, t) = splitWeightDelta(arriba, takerW, d, 0.35f, 3f, 0.35f, 3f)
+                                    when {
+                                        prefs.macdVisible -> macdW = a
+                                        prefs.rsiVisible -> rsiW = a
+                                        else -> stochW = a
+                                    }
+                                    takerW = t
+                                },
+                                onDragStart = onResizeStart,
+                                onDragEnd = onResizeEnd
+                            )
                         }
                         if (prefs.takerVisible) {
                             Box(modifier = subMod(takerW)) {
-                                TakerChart(state, takerChartRef, priceChartRef, subRefs)
+                                TakerChart(state, takerChartRef, priceChartRef, subRefs, isResizing)
                             }
                         } else if (prefs.volDeltaVisible) {
                             Box(modifier = subMod(takerW)) {
-                                VolDeltaChart(state, takerChartRef, priceChartRef, subRefs)
+                                VolDeltaChart(state, takerChartRef, priceChartRef, subRefs, isResizing)
                             }
                         }
+                                    }
+                                    // cierre del ultimo panel: sin este handle no se puede agrandar,
+                                    // porque el divisor de arriba solo lo reparte con su vecino.
+                                    // Jalar hacia abajo lo agranda y el alto sale del chart de precio.
+                                    if (anySub) {
+                                        ChartResizeDivider(
+                                            onDrag = { dy ->
+                                                val d = weightDeltaForDrag(
+                                                    dy, (stackHpx - divPx).toFloat(), priceW + subsTotalW
+                                                )
+                                                val (p, l) = splitWeightDelta(
+                                                    priceW, lastSubW, -d, 1f, 6f, 0.35f, 3f
+                                                )
+                                                priceW = p
+                                                setLastSubW(l)
+                                            },
+                                            onDragStart = onResizeStart,
+                                            onDragEnd = onResizeEnd
+                                        )
+                                    }
                                     }
                                 }
                             }
                         }
                         // TFs al fondo, stack pegado estilo OKX
-                        } // inner Column
+                        } // Chart stack (Column)
+                        // barra y aviso FLOTAN: metidos en el Column empujaban el alto de
+                        // todos los charts y el stack entero pegaba un salto
+                        if (state.isLoading) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(3.dp),
+                                color = AppGreen,
+                                trackColor = CardBg
+                            )
+                        }
+                        if (state.error.isNotBlank() && state.candles.isNotEmpty()) {
+                            Text(
+                                text = "Datos temporalmente desactualizados: ${state.error}",
+                                color = AppGold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 4.dp)
+                                    .background(CardBg)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        } // Box del stack + avisos
                         } // AnimatedVisibility
                     }
                     state.isLoading -> {

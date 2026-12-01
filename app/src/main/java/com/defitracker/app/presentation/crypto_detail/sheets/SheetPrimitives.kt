@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
@@ -119,25 +121,28 @@ import com.defitracker.app.presentation.crypto_detail.*
 import com.defitracker.app.presentation.crypto_detail.chart.*
 import com.defitracker.app.presentation.crypto_detail.sheets.*
 
+// Divisor arrastrable entre paneles. draggable gana al verticalScroll del padre (el
+// detectDragGestures de antes perdia el primer movimiento contra el scroll y el gesto
+// "agarraba a veces"); la ganancia de 2.2 se fue: el borde sigue al dedo 1:1.
 @Composable
-internal fun ChartResizeDivider(onDrag: (Float) -> Unit) {
+internal fun ChartResizeDivider(
+    onDrag: (Float) -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragEnd: () -> Unit = {}
+) {
     var active by remember { mutableStateOf(false) }
+    val dragState = rememberDraggableState { dy -> onDrag(dy) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            // visual delgado, toque amplio en toda la linea
-            .height(10.dp)
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { active = true },
-                    onDragEnd = { active = false },
-                    onDragCancel = { active = false }
-                ) { change, dragAmount ->
-                    change.consume()
-                    // ganancia para no arrastrar tanto el dedo
-                    onDrag(dragAmount.y * 2.2f)
-                }
-            },
+            // area tactil generosa, linea visible de 2dp
+            .height(DIVIDER_H)
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = dragState,
+                onDragStarted = { active = true; onDragStart() },
+                onDragStopped = { active = false; onDragEnd() }
+            ),
         contentAlignment = Alignment.Center
     ) {
         // linea full ancho como OKX + pestaña que se ilumina al jalar
@@ -150,7 +155,7 @@ internal fun ChartResizeDivider(onDrag: (Float) -> Unit) {
         Box(
             modifier = Modifier
                 .width(36.dp)
-                .height(3.dp)
+                .height(2.dp)
                 .background(
                     if (active) AppGreen else ChartColors.border,
                     RoundedCornerShape(1.dp)
@@ -158,6 +163,9 @@ internal fun ChartResizeDivider(onDrag: (Float) -> Unit) {
         )
     }
 }
+
+// alto del divisor: se usa tambien para descontarlo del alto que reparte los weight
+internal val DIVIDER_H = 24.dp
 
 @Composable
 internal fun GridDivider() {
