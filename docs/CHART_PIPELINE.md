@@ -346,7 +346,12 @@ See `docs/DATA_SOURCES.md` §6.
 
 `Vol Delta` is an alternate view in the same subchart slot as `C/V Taker`; the two
 preferences are mutually exclusive. It derives `buy - sell` from the already cached taker
-series and draws positive/negative bars around zero, one bar per candle that has taker data.
+series and draws positive/negative bars around zero. Like `C/V Taker`, its dataset has
+**one bar per candle** (`buildVolDeltaBars`, `VolDeltaBars.kt`): a candle with no taker row
+yet is a zero-height bar on the zero line — invisible but present, so the bar count always
+matches the candle count and every bar sits centered under its candle. A single
+`BarDataSet` with one color per entry (green/red by sign); two datasets would let
+MPAndroidChart group the bars and shift them off their candle (`VolDeltaBarsTest`).
 It has no moving average. It does not add a request or run on the 2 s price tick; it
 recalculates only when the taker data is synced, and its series is included in the chart
 snapshot for warm restore.

@@ -119,24 +119,22 @@ fun VolDeltaChart(
             val isNewDataset = lastRenderedDataKey.value != viewportKey
 
             if (lastDeltaDataKey.value != dataKey || chart.data == null) {
-                val positive = ArrayList<BarEntry>()
-                val negative = ArrayList<BarEntry>()
-                state.volDelta.forEach { (index, value) ->
-                    val entry = BarEntry(index.toFloat(), value.toFloat())
-                    if (value >= 0.0) positive += entry else negative += entry
+                val green = GraphicsColor.parseColor(ChartColors.CHART_GREEN_HEX)
+                val red = GraphicsColor.parseColor(ChartColors.APP_RED_HEX)
+                val entries = ArrayList<BarEntry>(state.candles.size)
+                val colors = ArrayList<Int>(state.candles.size)
+                // una entrada por cada vela (sin match = 0.0 invisible) para calzar 1:1
+                // con velas/volumen en cualquier zoom; UN solo dataSet: con dos, MPAndroidChart
+                // desplaza cada barra de su vela (groupWidth) y nunca calza
+                buildVolDeltaBars(state.candles.size, state.volDelta).forEach { bar ->
+                    entries.add(BarEntry(bar.x, bar.value))
+                    colors.add(if (bar.positive) green else red)
                 }
                 val bars = BarData()
                 bars.barWidth = 0.7f
-                if (positive.isNotEmpty()) {
-                    bars.addDataSet(BarDataSet(positive, "Delta+").apply {
-                        color = GraphicsColor.parseColor(ChartColors.CHART_GREEN_HEX)
-                        setDrawValues(false)
-                        isHighlightEnabled = true
-                    })
-                }
-                if (negative.isNotEmpty()) {
-                    bars.addDataSet(BarDataSet(negative, "Delta-").apply {
-                        color = GraphicsColor.parseColor(ChartColors.APP_RED_HEX)
+                if (entries.isNotEmpty()) {
+                    bars.addDataSet(BarDataSet(entries, "Delta").apply {
+                        setColors(colors)
                         setDrawValues(false)
                         isHighlightEnabled = true
                     })
