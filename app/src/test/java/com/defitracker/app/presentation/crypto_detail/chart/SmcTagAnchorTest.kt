@@ -58,4 +58,66 @@ class SmcTagAnchorTest {
         // se sale por abajo: no se reubica, simplemente no se dibuja
         assertNull(smcTagTop(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f))
     }
+
+    // ------------------------------------------------------ matriz de geometria
+    @Test
+    fun `tag top devuelve el tope de su rectangulo cuando entra completa`() {
+        // entra holgada: 102 cabe entre 50 y 300
+        assertEquals(102f, smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        // tope justo en el borde del panel: entra (no es "por encima")
+        assertEquals(50f, smcTagTop(48f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        // base justo en el borde inferior del panel: tambien entra
+        assertEquals(
+            282f,
+            smcTagTop(280f, 300f, 18f, contentTop = 50f, contentBottom = 300f)!!,
+            0f
+        )
+    }
+
+    @Test
+    fun `tag top se niega a estirar el limite del panel`() {
+        // el tope +2 px cae fuera por arriba: el tag no se recorta, no se dibuja
+        assertNull(smcTagTop(47f, 140f, 18f, contentTop = 50f, contentBottom = 300f))
+        // el pie del tag pasa el borde inferior
+        assertNull(smcTagTop(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f))
+        assertNull(smcTagTop(283f, 300f, 18f, contentTop = 50f, contentBottom = 300f))
+        // el tag es mas alto que todo el panel: nunca entra
+        assertNull(smcTagTop(50f, 300f, 260f, contentTop = 50f, contentBottom = 300f))
+    }
+
+    @Test
+    fun `tag top sin panel no dibuja nada`() {
+        // altura cero: no hay nada que respetar, y recortar ahi mentiria
+        assertNull(smcTagTop(100f, 140f, 18f, contentTop = 300f, contentBottom = 300f))
+        assertNull(smcTagTop(100f, 140f, 18f, contentTop = 300f, contentBottom = 50f))
+    }
+
+    @Test
+    fun `tag top no depende del orden de los puntos`() {
+        val arriba = smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!
+        val abajo = smcTagTop(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f)!!
+        assertEquals(arriba, abajo, 0f)
+        // la zona invertida da el mismo "no entra" en los dos sentidos
+        assertNull(smcTagTop(40f, 10f, 18f, contentTop = 50f, contentBottom = 300f))
+        assertNull(smcTagTop(10f, 40f, 18f, contentTop = 50f, contentBottom = 300f))
+    }
+
+    @Test
+    fun `zone right edge sums half the bar whatever the zoom`() {
+        for (halfBar in listOf(0f, 0.5f, 3f, 12.5f, 40f)) {
+            val edge = smcZoneRightEdge(500f, halfBar)
+            assertEquals(500f + halfBar, edge, 0f)
+            // con barra de verdad el borde queda a la derecha del centro
+            if (halfBar > 0f) assertTrue(edge > 500f)
+        }
+    }
+
+    @Test
+    fun `anchor uses the default gap and honours a custom one`() {
+        assertEquals(10f, SMC_TAG_GAP, 0f)
+        val rightEdge = 503f
+        assertEquals(513f, smcTagAnchor(rightEdge), 0f)
+        assertEquals(507f, smcTagAnchor(rightEdge, gap = 4f), 0f)
+        assertEquals(553f, smcTagAnchor(rightEdge, gap = 50f), 0f)
+    }
 }
