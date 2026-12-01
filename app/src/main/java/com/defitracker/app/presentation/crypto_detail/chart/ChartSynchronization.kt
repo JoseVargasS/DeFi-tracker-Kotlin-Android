@@ -271,8 +271,10 @@ internal fun BarLineChartBase<*>.syncSubFrame(
     if (storeKey) {
         lastRenderedDataKey.value = viewportKey
     }
-    // mismo rect X que el principal para que la cruz calce (OKX)
-    priceChartRef.value?.let { alignViewportXWith(isNewDataset, it) }
+    // mismo rect X que el principal para que la cruz calce (OKX). El reset de offsets
+    // va solo en el primer montado: en un cierre de vela los margenes no cambian y
+    // resetearlos mueve el rect de contenido en pleno refresco (parpadeo/salto).
+    priceChartRef.value?.let { alignViewportXWith(firstMount, it) }
 }
 
 internal fun syncSubCharts(priceChart: CombinedChart, stochChart: LineChart?, rsiChart: LineChart?, macdChart: BarLineChartBase<*>? = null, takerChart: BarLineChartBase<*>? = null) {

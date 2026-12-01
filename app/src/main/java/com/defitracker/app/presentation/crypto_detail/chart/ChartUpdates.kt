@@ -241,3 +241,48 @@ internal fun updateLastRsiInPlace(chart: LineChart, state: CryptoDetailState) {
     }
     chart.invalidate()
 }
+
+// ─── COLA INCREMENTAL DE LOS SUBS ────────────────────────────────────────────
+// En un cierre de vela la serie crece UNA al final: se parchea el punto que era la
+// vela en vivo y se agrega el nuevo. Reemplazar el LineData/CombinedData entero
+// reseteaba offsets y highlight y el sub parpadeaba en cada cierre.
+
+internal fun LineDataSet.syncTail(series: List<Pair<Long, Double>>) {
+    val drawn = entryCount
+    for (i in (drawn - 1).coerceAtLeast(0) until series.size) {
+        // el ultimo dibujado era la vela en vivo y al cerrar cambia: se reemplaza.
+        // addEntry(pos) no existe en esta version, pero ese indice siempre es el ultimo.
+        if (drawn > 0 && i == drawn - 1) removeEntry(i)
+        addEntry(Entry(series[i].first.toFloat(), series[i].second.toFloat()))
+    }
+}
+
+internal fun BarDataSet.syncTail(series: List<Pair<Long, Double>>, positive: Boolean) {
+    val drawn = entryCount
+    for (i in (drawn - 1).coerceAtLeast(0) until series.size) {
+        val v = series[i].second.toFloat()
+        if (drawn > 0 && i == drawn - 1) removeEntry(i)
+        addEntry(BarEntry(series[i].first.toFloat(), if ((v >= 0f) == positive) v else 0f))
+    }
+}
+
+// taker: una barra apilada (buy, sell) por indice de vela, aunque falte el match
+internal fun BarDataSet.syncStackedTail(
+    candleCount: Int,
+    buyByIndex: Map<Long, Double>,
+    sellByIndex: Map<Long, Double>
+) {
+    val drawn = entryCount
+    for (i in (drawn - 1).coerceAtLeast(0) until candleCount) {
+        if (drawn > 0 && i == drawn - 1) removeEntry(i)
+        addEntry(
+            BarEntry(
+                i.toFloat(),
+                floatArrayOf(
+                    (buyByIndex[i.toLong()] ?: 0.0).toFloat(),
+                    (sellByIndex[i.toLong()] ?: 0.0).toFloat()
+                )
+            )
+        )
+    }
+}

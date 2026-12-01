@@ -124,10 +124,13 @@ fun MacdChart(
     state: CryptoDetailState,
     chartRef: MutableState<CombinedChart?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
-    peers: SubChartRefs? = null
+    peers: SubChartRefs? = null,
+    resizing: Boolean = false
 ) {
     val stateRef = remember { mutableStateOf(state) }
     val lastRenderedDataKey = remember { mutableStateOf<String?>(null) }
+    // par/TF/borde izquierdo dibujado: distingue "crecio una vela" de "dataset nuevo"
+    val lastTailKey = remember { mutableStateOf<String?>(null) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -238,12 +241,18 @@ fun MacdChart(
                 chartRef.value = this
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: solo cambia el alto, no los datos
+            if (resizing) return@chartUpdate
             stateRef.value = state
             val viewportKey = state.viewportKey()
             val isNewDataset = lastRenderedDataKey.value != viewportKey
+            val tailKey = "${state.symbol}-${state.selectedInterval}-${state.candles.firstOrNull()?.time ?: 0L}"
+            val drawnEntries = chart.data?.lineData?.getDataSetByIndex(0)?.entryCount ?: 0
+            val crecio = isNewDataset &&
+                tailGrewByOne(drawnEntries, state.macdDif.size, tailKey, lastTailKey.value)
 
-            if (isNewDataset) {
+            if (isNewDataset && !crecio) {
                 val cd = CombinedData()
                 if (state.macdDif.isNotEmpty()) {
                     val difEntries = ArrayList<Entry>(state.macdDif.size)
@@ -281,9 +290,26 @@ fun MacdChart(
                     cd.setData(barData)
                 }
                 chart.data = cd
+            } else if (crecio) {
+                val ld = chart.data?.lineData
+                if (ld != null && ld.dataSetCount >= 2) {
+                    (ld.getDataSetByIndex(0) as? LineDataSet)?.syncTail(state.macdDif)
+                    (ld.getDataSetByIndex(1) as? LineDataSet)?.syncTail(state.macdDea)
+                }
+                val bd = chart.data?.barData
+                if (bd != null) {
+                    for (i in 0 until bd.dataSetCount) {
+                        val ds = bd.getDataSetByIndex(i) as? BarDataSet ?: continue
+                        ds.syncTail(state.macdHist, positive = ds.label == "HIST+")
+                    }
+                }
+                chart.data?.notifyDataChanged()
+                chart.notifyDataSetChanged()
+                chart.invalidate()
             } else if (state.macdDif.isNotEmpty()) {
                 updateLastMacdInPlace(chart, state)
             }
+            if (isNewDataset) lastTailKey.value = tailKey
 
             chart.syncSubFrame(state, priceChartRef, lastRenderedDataKey, viewportKey, isNewDataset)
         }

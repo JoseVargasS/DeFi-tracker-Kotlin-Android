@@ -124,10 +124,13 @@ fun StochRSIChart(
     state: CryptoDetailState,
     chartRef: MutableState<LineChart?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
-    peers: SubChartRefs? = null
+    peers: SubChartRefs? = null,
+    resizing: Boolean = false
 ) {
     val stateRef = remember { mutableStateOf(state) }
     val lastRenderedDataKey = remember { mutableStateOf<String?>(null) }
+    // par/TF/borde izquierdo dibujado: distingue "crecio una vela" de "dataset nuevo"
+    val lastTailKey = remember { mutableStateOf<String?>(null) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -241,12 +244,18 @@ fun StochRSIChart(
                 chartRef.value = this
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: solo cambia el alto, no los datos
+            if (resizing) return@chartUpdate
             stateRef.value = state
             val viewportKey = state.viewportKey()
             val isNewDataset = lastRenderedDataKey.value != viewportKey
+            val tailKey = "${state.symbol}-${state.selectedInterval}-${state.candles.firstOrNull()?.time ?: 0L}"
+            val drawnEntries = chart.data?.getDataSetByIndex(0)?.entryCount ?: 0
+            val crecio = isNewDataset &&
+                tailGrewByOne(drawnEntries, state.stochK.size, tailKey, lastTailKey.value)
 
-            if (isNewDataset) {
+            if (isNewDataset && !crecio) {
                 val lineData = LineData()
                 if (state.stochK.isNotEmpty()) {
                     val kEntries = ArrayList<Entry>(state.stochK.size)
@@ -261,9 +270,19 @@ fun StochRSIChart(
                     lineData.addDataSet(createBBLineDataSet(dEntries, "D", GraphicsColor.parseColor(ChartColors.PINK_HEX), 1f, highlight = true))
                 }
                 chart.data = lineData
+            } else if (crecio) {
+                val ld = chart.data
+                if (ld != null && ld.dataSetCount >= 2) {
+                    (ld.getDataSetByIndex(0) as? LineDataSet)?.syncTail(state.stochK)
+                    (ld.getDataSetByIndex(1) as? LineDataSet)?.syncTail(state.stochD)
+                    ld.notifyDataChanged()
+                    chart.notifyDataSetChanged()
+                    chart.invalidate()
+                }
             } else if (state.stochK.isNotEmpty()) {
                 updateLastStochInPlace(chart, state)
             }
+            if (isNewDataset) lastTailKey.value = tailKey
 
             chart.syncSubFrame(state, priceChartRef, lastRenderedDataKey, viewportKey, isNewDataset)
         }

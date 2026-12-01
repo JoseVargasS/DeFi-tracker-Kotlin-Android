@@ -1325,11 +1325,17 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         chartJob?.cancel()
         // el analisis viejo no sigue quemando red al cambiar de TF
         analysisJob?.cancel()
+        // Velo y barra solo para CONTEXTO nuevo. Una recarga forzada del mismo TF con
+        // velas en pantalla (reparacion de cola, retry) va silenciosa: con isLoading=true
+        // el stack se atenuaba y la barra desplazaba el layout en cada cierre.
+        val silentReload = previous.candles.isNotEmpty() &&
+            previous.selectedInterval == normalizedInterval &&
+            previous.symbol == symbol
         chartJob = viewModelScope.launch {
             // si entro otro TF mientras se pintaba, este ya no pisa nada
             _state.value = state.value.copy(
                 selectedInterval = normalizedInterval,
-                isLoading = cachedSnapshot == null,
+                isLoading = cachedSnapshot == null && !silentReload,
                 error = "",
                 takerBuy = cachedSnapshot?.takerBuy ?: emptyList(),
                 takerSell = cachedSnapshot?.takerSell ?: emptyList(),

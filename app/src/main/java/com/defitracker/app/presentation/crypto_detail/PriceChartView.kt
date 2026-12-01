@@ -144,7 +144,9 @@ fun PriceChart(
     macdChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
     takerChartRef: MutableState<BarLineChartBase<*>?> = mutableStateOf(null),
     crossX: MutableFloatState = mutableFloatStateOf(-1f),
-    onPositioned: () -> Unit = {}
+    onPositioned: () -> Unit = {},
+    // true mientras se arrastra un divisor de altos: cambia el alto, no los datos
+    resizing: Boolean = false
 ) {
     val tradeViewModel: com.defitracker.app.tradedesk.ui.TradeViewModel = hiltViewModel()
     val tradeOwner = remember(tradeViewModel) { Any() }
@@ -455,7 +457,10 @@ fun PriceChart(
                 }
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: solo cambia el alto. Cada pasada completa aca rearma
+            // offsets y sincroniza subs; al soltar se hace UNA pasada y queda normalizado.
+            if (resizing) return@chartUpdate
             chart.onQuickOrderTap = { showQuickOrder.value = true }
             chart.brokerPositions = brokerPositions
             chart.brokerLivePrice = state.detail?.price?.toDoubleOrNull() ?: state.candles.lastOrNull()?.close ?: 0.0
@@ -609,6 +614,10 @@ fun PriceChart(
                     intervalChanged ||
                     datasetStale
                 )
+            // reset de offsets en TODOS los charts solo cuando el rect cambia de verdad:
+            // primer montado, TF/par nuevo o prepend. En un cierre de vela los margenes
+            // son los mismos y el reset era el flash de todo el stack.
+            var alignForce = false
 
             chart.xAxis.applyTimeAxis(state)
 
@@ -720,6 +729,8 @@ fun PriceChart(
                         (state.candles.size - lastCandleCount.value).coerceAtLeast(0)
                     else -> 0
                 }
+                // offsets nuevos solo si el rect de contenido cambia (TF/par/prepend)
+                alignForce = !keepZoom || prepended > 0
                 chart.notifyDataSetChanged()
                 chart.invalidate()
                 if (keepZoom && savedMatrix != null) {
@@ -776,7 +787,7 @@ fun PriceChart(
                 lastPrependSeq.value = state.prependSeq
             }
             // panes con el mismo rect X para que la cruz del overlay calce en todos (OKX)
-            chart.alignViewportXWith(isNewDataset && !tfSwitching, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
+            chart.alignViewportXWith(alignForce, stochChartRef.value, rsiChartRef.value, macdChartRef.value, takerChartRef.value)
         }
     )
 

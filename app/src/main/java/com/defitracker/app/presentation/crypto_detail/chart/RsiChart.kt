@@ -125,11 +125,14 @@ fun RsiChart(
     chartRef: MutableState<LineChart?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
     prefs: IndicatorPrefs = IndicatorPrefs.DEFAULT,
-    peers: SubChartRefs? = null
+    peers: SubChartRefs? = null,
+    resizing: Boolean = false
 ) {
     val stateRef = remember { mutableStateOf(state) }
     val prefsRef = remember { mutableStateOf(prefs) }
     val lastRenderedDataKey = remember { mutableStateOf<String?>(null) }
+    // par/TF/borde izquierdo dibujado: distingue "crecio una vela" de "dataset nuevo"
+    val lastTailKey = remember { mutableStateOf<String?>(null) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -343,13 +346,21 @@ fun RsiChart(
                 chartRef.value = this
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: cambia el alto, no los datos. Rehacer el dataset aca
+            // resetearia offsets y las velas saltarian; al soltar llega la pasada buena.
+            if (resizing) return@chartUpdate
             stateRef.value = state
             prefsRef.value = prefs
             val viewportKey = state.viewportKey()
             val isNewDataset = lastRenderedDataKey.value != viewportKey
+            val tailKey = "${state.symbol}-${state.selectedInterval}-${state.candles.firstOrNull()?.time ?: 0L}"
+            val drawnEntries = chart.data?.getDataSetByIndex(0)?.entryCount ?: 0
+            // cierre de vela: la serie crecio UNA al final, se parchea en sitio
+            val crecio = isNewDataset &&
+                tailGrewByOne(drawnEntries, state.rsi.size, tailKey, lastTailKey.value)
 
-            if (isNewDataset || (chart.data?.dataSets?.size ?: 0) != 2) {
+            if ((isNewDataset && !crecio) || (chart.data?.dataSets?.size ?: 0) != 2) {
                 val lineData = LineData()
                 if (state.rsi.isNotEmpty()) {
                     val rsiEntries = ArrayList<Entry>(state.rsi.size)
@@ -382,9 +393,19 @@ fun RsiChart(
                     )
                 }
                 chart.data = lineData
+            } else if (crecio) {
+                val ld = chart.data
+                if (ld != null && ld.dataSetCount >= 2) {
+                    (ld.getDataSetByIndex(0) as? LineDataSet)?.syncTail(state.rsi)
+                    (ld.getDataSetByIndex(1) as? LineDataSet)?.syncTail(state.rsiMa)
+                    ld.notifyDataChanged()
+                    chart.notifyDataSetChanged()
+                    chart.invalidate()
+                }
             } else if (state.rsi.isNotEmpty()) {
                 updateLastRsiInPlace(chart, state)
             }
+            if (isNewDataset) lastTailKey.value = tailKey
 
             chart.syncSubFrame(state, priceChartRef, lastRenderedDataKey, viewportKey, isNewDataset)
         }

@@ -31,7 +31,8 @@ fun VolDeltaChart(
     state: CryptoDetailState,
     chartRef: MutableState<BarLineChartBase<*>?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
-    peers: SubChartRefs? = null
+    peers: SubChartRefs? = null,
+    resizing: Boolean = false
 ) {
     val stateRef = remember { mutableStateOf(state) }
     val lastRenderedDataKey = remember { mutableStateOf<String?>(null) }
@@ -108,7 +109,9 @@ fun VolDeltaChart(
                 chartRef.value = this
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: solo cambia el alto, no los datos
+            if (resizing) return@chartUpdate
             stateRef.value = state
             val viewportKey = state.viewportKey()
             val dataKey = "$viewportKey:${state.takerRevision}"

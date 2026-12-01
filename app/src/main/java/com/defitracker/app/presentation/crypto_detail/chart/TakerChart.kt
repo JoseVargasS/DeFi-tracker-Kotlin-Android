@@ -124,11 +124,14 @@ fun TakerChart(
     state: CryptoDetailState,
     chartRef: MutableState<BarLineChartBase<*>?>,
     priceChartRef: MutableState<CombinedChart?> = mutableStateOf(null),
-    peers: SubChartRefs? = null
+    peers: SubChartRefs? = null,
+    resizing: Boolean = false
 ) {
     val stateRef = remember { mutableStateOf(state) }
     val lastRenderedDataKey = remember { mutableStateOf<String?>(null) }
     val lastTakerKey = remember { mutableStateOf<String?>(null) }
+    // par/TF/borde izquierdo dibujado: distingue "crecio una vela" de "dataset nuevo"
+    val lastTailKey = remember { mutableStateOf<String?>(null) }
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
@@ -231,14 +234,23 @@ fun TakerChart(
                 chartRef.value = this
             }
         },
-        update = { chart ->
+        update = chartUpdate@{ chart ->
+            // divisor en arrastre: solo cambia el alto, no los datos
+            if (resizing) return@chartUpdate
             stateRef.value = state
             val viewportKey = state.viewportKey()
             val isNewDataset = lastRenderedDataKey.value != viewportKey
 
             // nota: el taker cambia cada tick por el merge; se reconstruye solo cuando cambio
             val takerKey = "${state.takerRevision}-${state.takerBuy.size}-${state.takerBuy.lastOrNull()?.second}-${state.takerSell.lastOrNull()?.second}"
-            val needsBuild = isNewDataset || (chart.data?.dataSetCount ?: 0) == 0 || lastTakerKey.value != takerKey
+            // cierre de vela: el BarData crecio UNA barra al final y se parchea en sitio
+            val tailKey = "${state.symbol}-${state.selectedInterval}-${state.candles.firstOrNull()?.time ?: 0L}"
+            val drawnEntries = chart.data?.getDataSetByIndex(0)?.entryCount ?: 0
+            val crecio = isNewDataset &&
+                tailGrewByOne(drawnEntries, state.candles.size, tailKey, lastTailKey.value)
+
+            val needsBuild = !crecio &&
+                (isNewDataset || (chart.data?.dataSetCount ?: 0) == 0 || lastTakerKey.value != takerKey)
             if (needsBuild) {
                 val barData = BarData()
                 barData.barWidth = 0.7f
@@ -273,11 +285,27 @@ fun TakerChart(
                 }
                 chart.data = barData
                 lastTakerKey.value = takerKey
+            } else if (crecio) {
+                val ds = chart.data?.getDataSetByIndex(0) as? BarDataSet
+                if (ds != null) {
+                    ds.syncStackedTail(
+                        state.candles.size,
+                        state.takerBuy.associate { it.first to it.second },
+                        state.takerSell.associate { it.first to it.second }
+                    )
+                    chart.data?.notifyDataChanged()
+                    chart.notifyDataSetChanged()
+                    chart.invalidate()
+                }
+                lastTakerKey.value = takerKey
             }
+            if (isNewDataset) lastTailKey.value = tailKey
 
             chart.syncSubFrame(
                 state, priceChartRef, lastRenderedDataKey, viewportKey, isNewDataset,
-                firstMount = lastTakerKey.value == null, storeKey = needsBuild
+                // con la cola parcheada tambien se guarda la clave: si no, el siguiente
+                // tick la ve como dataset nuevo y reconstruye el BarData igual
+                firstMount = lastTakerKey.value == null, storeKey = needsBuild || crecio
             )
         }
     )
