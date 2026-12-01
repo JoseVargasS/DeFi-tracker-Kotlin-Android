@@ -286,6 +286,15 @@ correct the live candle's O/H/L without bringing a new bucket, and that is exact
 that used to leave the 1h/4h wick stale. `mergeTail` (`TailMerge.kt`) is the pure contract
 (`TailMergeTest`).
 
+**A foreign series is never merged.** During a timeframe switch the state can still hold the
+previous interval's candles (`selectedInterval` changes first, the network answers later).
+`mergeByTime` keeps any candle whose time is not in the fresh tail, so a 15m list merged into
+a 1h tail left 15m candles inside the series and the live candle misplaced: flat, without a
+wick, until something realigned it. `mergeTail` detects the foreign series (the step between
+its two last candles divides the timeframe duration exactly and is smaller than it) and
+merges from the fresh tail only. A mere gap (step larger than the duration) is **not** a
+foreign series and keeps its history.
+
 **Live-candle repair cadence.** `syncTail` also runs every `LIVE_REPAIR_MS = 30_000L`
 while the current bucket is open (`startUpdates`), with the uncached `getLatestKlines`
 (10 rows). The 2 s price tick is not slowed and does not hit the network: it only samples

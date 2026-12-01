@@ -91,4 +91,37 @@ class TailMergeTest {
         assertFalse(merge.changed)
         assertEquals(live, merge.candles.last())
     }
+
+    // Cambio de TF en curso: el estado todavía arrastra las velas de 15m. Mergearlas
+    // dejaba velas de otro intervalo dentro de la lista y la viva mal puesta.
+    @Test
+    fun `velas de otro intervalo se descartan en la cola de 1h`() {
+        val finer = (0..5).map { i ->
+            hourCandle(BASE + i * 15 * 60_000L, high = 103.0, low = 97.0, close = 101.0)
+        }
+        val nowMs = BASE + 2 * HOUR_MS + 45 * 60_000L
+
+        val merge = mergeTail(finer, current, "1h", nowMs)
+
+        // la lista es la de 1h, sin ninguna vela de 15m
+        assertTrue(merge.changed)
+        assertTrue(merge.closedChanged)
+        assertEquals(current.size, merge.candles.size)
+        assertTrue(merge.candles.all { it.time % HOUR_MS == 0L })
+        assertEquals(current.last().time, merge.candles.last().time)
+    }
+
+    @Test
+    fun `un hueco en la serie del mismo intervalo no descarta la historia`() {
+        // falta una vela: el paso entre las dos últimas es mayor que la duración
+        val withGap = current.dropLast(1) +
+            hourCandle(BASE + 4 * HOUR_MS, high = 104.0, low = 99.0, close = 100.5)
+        val nowMs = BASE + 4 * HOUR_MS + 30 * 60_000L
+
+        val merge = mergeTail(withGap, withGap, "1h", nowMs)
+
+        assertFalse(merge.changed)
+        assertEquals(withGap.size, merge.candles.size)
+        assertEquals(withGap.last().time, merge.candles.last().time)
+    }
 }

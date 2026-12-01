@@ -21,16 +21,31 @@ internal fun mergeTail(
     interval: String,
     nowMs: Long
 ): TailMergeResult {
-    val merged = mergeByTime(current, fresh).withLiveCandle(interval, nowMs)
-    val newCandle = merged.size > current.size
+    // Durante el cambio de TF el estado todavía arrastra las velas del intervalo
+    // anterior. Mergearlas dejaba velas de otro TF dentro de la lista y la viva mal
+    // puesta (plana, sin mecha, hasta que algo realineara): se descarta la serie ajena.
+    val base = if (current.isFromOtherInterval(interval)) emptyList() else current
+    val merged = mergeByTime(base, fresh).withLiveCandle(interval, nowMs)
+    val newCandle = merged.size > base.size
     // con vela nueva, la ultima cerrada cambio de estado aunque sus valores sean iguales
-    val closedChanged = newCandle || merged.dropLast(1) != current.dropLast(1)
+    val closedChanged = newCandle || merged.dropLast(1) != base.dropLast(1)
     return TailMergeResult(
         candles = merged,
         changed = merged != current,
         closedChanged = closedChanged,
         newCandle = newCandle
     )
+}
+
+// Serie de un intervalo mas fino que el pedido: el paso entre sus dos ultimas velas
+// cabe exacto en la duracion del TF. Un hueco (paso mayor) no es evidencia de otro TF.
+private fun List<CandleData>.isFromOtherInterval(interval: String): Boolean {
+    val dur = candleDurationMs(interval)
+    if (dur <= 0L) return false
+    val last = lastOrNull() ?: return false
+    val prev = getOrNull(size - 2) ?: return false
+    val step = last.time - prev.time
+    return step > 0L && step < dur && dur % step == 0L
 }
 
 // Merge por time: lo fresco gana en el solape, la historia vieja se conserva y el borde
