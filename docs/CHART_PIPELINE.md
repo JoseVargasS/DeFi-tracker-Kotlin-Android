@@ -378,7 +378,8 @@ instead of staying painted forever. The confirmed list is untouched by this rule
 | `FuturesKlineMappingTest` (4) | `ascendingRows()` / `toAscendingRows()` keep Bitunix and BingX pages chronological |
 | `TradingViewBarTest` (4) | `tvBar()` accepts 5- and 6-field bars (dominance has no volume) |
 | `LivePriceFeedTest` (7) | the socket freshness guard: a dead socket must fall back to REST instead of freezing the price |
-| `ChartIntervalsTest` (14) | the timeframe mapping and the calendar aggregation shared by the chart and the alert scanner (the scanner must ask for the same candles the chart shows), plus the Y fit range and the history merge/prepend math |
+| `ChartIntervalsTest` (14) | the timeframe mapping and the calendar aggregation shared by the chart and the alert scanner (the scanner must ask for the same candles) |
+| `SmcTagAnchorTest` (12) | tag geometry (§7): `smcZoneRightEdge`, `smcTagAnchor` (default and custom gap) and the `smcTagTop` matrix — the tag sits on top of its own box without stretching or stacking, and a tag that does not fit the visible panel is simply not drawn |he same candles the chart shows), plus the Y fit range and the history merge/prepend math |
 
 Any change to the tail, the gate or a series shape must keep these green; if a new series
 is added, extend `IndicatorTailTest` with its last-value comparison.

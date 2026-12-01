@@ -47,7 +47,7 @@ The detail screen includes candlestick charts, volume, Bollinger Bands, StochRSI
 - Images: Coil
 - Preferences: Jetpack DataStore Preferences
 - Minimum SDK: 26
-- Target/Compile SDK: 34
+- Target/Compile SDK: 35 (edge-to-edge is enabled in `MainActivity`)
 - Java/Kotlin target: JVM 17
 
 ## Project Structure
@@ -195,7 +195,7 @@ The build uses an empty value when the property is missing. Wallet and History s
 ### Requirements
 
 - Android Studio Iguana or newer.
-- Android SDK 34 installed.
+- Android SDK 35 installed.
 - JDK 17. Android Studio's bundled JBR works.
 - Internet access for Gradle dependencies and external APIs.
 
@@ -398,7 +398,7 @@ DAOs:
 - `DivAlertDao`
 - `PriceAlertDao`
 
-The database is version 7. `MIGRATION_5_6` adds the `price_alerts` table without touching existing data, and `MIGRATION_6_7` rebuilds `tracked_pairs` with the composite `(symbol, source)` primary key (new table → copy rows → drop → rename). `AppModule.kt` registers both before the development fallback `fallbackToDestructiveMigration()`. Add an explicit migration for every future production-facing schema change: the fallback wipes local Room data.
+The database is version 7. `MIGRATION_5_6` adds the `price_alerts` table without touching existing data, and `MIGRATION_6_7` rebuilds `tracked_pairs` with the composite `(symbol, source)` primary key (new table → copy rows → drop → rename). `AppModule.kt` registers both, and keeps `fallbackToDestructiveMigration()` **only in debug builds** (`if (BuildConfig.DEBUG)`): in release a schema without a registered migration fails loudly instead of wiping local data. Every production-facing schema change needs an explicit, registered migration.
 
 ## Dependency Injection
 

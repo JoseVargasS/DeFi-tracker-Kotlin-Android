@@ -162,12 +162,25 @@ con claves del usuario.
    mercado y el relleno real se corre un poco, así el tick nunca deja pérdida. No toca el
    plan de TP/SL, la proyección de funding ni la estimación de comisión.
 12. **La liquidación que se muestra es una estimación, no un dato del broker.**
-    `TradeSizing.liquidation(entry, long, leverage, crossed)` solo calcula el modo
-    **aislado** (`entrada × (1 − 1/apalancamiento + mantenimiento)`, con 0,5 % de tasa de
-    mantenimiento genérica); en cruzado devuelve `null` porque depende del saldo libre y
-    del resto de posiciones, y ahi la confirmación dice "depende de tu saldo". La hoja de
-    orden rápida la muestra en la confirmación (`Liquidación … (estimado, aislado)`); el
-    precio real lo publica cada broker por par.
+    `TradeSizing.liquidation(entry, long, leverage, crossed, mmr)` solo calcula el modo
+    **aislado** (`entrada × (1 − 1/apalancamiento + mantenimiento)`); en cruzado devuelve
+    `null` porque depende del saldo libre y del resto de posiciones, y ahi la confirmación
+    dice "depende de tu saldo". La tasa de mantenimiento la da el contrato
+    (`MarketContract.maintenanceMarginRate`, hoy `null` en los tres brokers: ninguno la manda
+    en el catálogo que ya se parsea), así que `TradeSizing.mmrFor(contract)` cae al 0,5 %
+    genérico; cuando se confirme el nombre real del campo se rellena en el parseo y la
+    estimación se vuelve exacta. Se muestra en la confirmación de la orden rápida (por
+    broker), en la fila de cada posición y en el diálogo de TP/SL, siempre etiquetada como
+    estimada.
+13. **La orden rápida permite un modo de margen propio por broker.** El segmento
+    Aislado/Cruzado sigue siendo compartido, pero debajo aparece una fila por broker
+    seleccionado que pisa esa elección solo para esa cuenta (`QuickOrderForms.items(...,
+    marginModeByBroker)`). El lote no cambia: cada ítem ya lleva su modo y
+    `asegurarModo` lo deja vigente antes de abrir.
+14. **El colchón del break-even es por broker.** `TradeTpsl.beSlippageFor(broker)` da
+    5 pb a MEXC y 8 pb a Bitunix y BingX (alts más anchos); `BE_SLIPPAGE_PCT` es el piso
+    para cualquier broker nuevo. Lo usan el BE individual, el BE en lote, el botón del
+    diálogo de TP/SL y el chip BE del chart.
 
 ---
 
@@ -350,13 +363,13 @@ Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posici
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **196 tests de la mesa** (de 401 totales en la suite, última verificación 2026-11-30).
+Todos en JVM, sin Robolectric. **199 tests de la mesa** (de 413 totales en la suite, última verificación 2026-11-30).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
 | `domain.TradeCalendarTest` | 19 | Días, semanas, métricas del mes, `curve()` |
 | `domain.archive.TradeArchiveTest` | 16 | R1–R4, backup, cuarentena, archivo corrupto |
-| `domain.TradeTpslTest` | 13 | Plan de TP/SL, cruce, BE long/short con colchón, `priceScale` 0 y 4, funding |
+| `domain.TradeTpslTest` | 16 | Plan de TP/SL, cruce, BE long/short con colchón configurable por broker, `priceScale` 0 y 4, funding |
 | `controller.TradeDeskControllersTest` | 12 | Stops viejos, SL/TP del lado equivocado, transporte incierto, lote y modo de margen |
 | `data.broker.TradeWritePayloadM3Test` | 12 | Payloads de TP/SL, cancelar, modificar, margen |
 | `data.broker.TradeMarginModePayloadTest` | 8 | Modo de margen de Bitunix/BingX: leer, cambiar, valores por broker, error visible |
@@ -367,8 +380,8 @@ Todos en JVM, sin Robolectric. **196 tests de la mesa** (de 401 totales en la su
 | `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
-| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 8 / 2 | Neto, tamaño, **liquidación estimada**, nocional |
-| `domain.TradeQuickOrderTest` | 10 | PnL vivo, cantidad/tamaño, símbolos, BE, modo de margen por broker y órdenes rápidas |
+| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 10 / 2 | Neto, tamaño, **liquidación estimada** y `mmrFor`, nocional |
+| `domain.TradeQuickOrderTest` | 11 | PnL vivo, cantidad/tamaño, símbolos, BE, modo de margen por broker y override por broker |
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
