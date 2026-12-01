@@ -178,6 +178,8 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private var tailSyncing = false
     // si el tail no trae vela nueva 3 cierres seguidos, full load de respaldo
     private var noNewCandleStreak = 0
+    // ultima reparacion de la vela viva con la cola sin cache (independiente del TF)
+    private var lastTailRepairAt = 0L
     // historia vieja bajo demanda: una pagina a la vez y se corta cuando el exchange no da mas
     private var olderLoading = false
     private var olderExhausted = false
@@ -300,6 +302,15 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         // Tras una pausa larga, pide las últimas barras, no las primeras desde un
         // cursor antiguo (que podría quedar fuera del límite de 500 filas).
         val requestSinceTimeMs = sinceTimeMs.takeUnless { missedMoreThanTail } ?: 0L
+        // el cache es de este par/TF: al cambiar, lo viejo no sirve ni para alinear
+        if (takerCacheKey != cacheKey) {
+            takerCache.clear()
+            takerCacheKey = cacheKey
+        }
+        // Alinear SIEMPRE y sin red: tras un prepend o un warm restore los indices de
+        // todas las barras se corrieron, y un 429 dejaba el delta pintado sobre otras
+        // velas. La red de abajo solo corrige el split buy/sell.
+        applyTakerFromCache(interval, cacheKey)
         val rows = try {
             repository.getTakerVolumes(symbol, interval, source, requestLimit, requestSinceTimeMs)
         } catch (e: CancellationException) {
@@ -308,41 +319,34 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             return
         }
         if (rows.isEmpty() || _state.value.selectedInterval != interval) return
+        rows.forEach { takerCache[it.timeMs] = it.buy to it.sell }
+        applyTakerFromCache(interval, cacheKey)
+    }
+
+    // rearma buy/sell/volDelta desde el cache contra las velas REALES del estado.
+    // La clave es el time de la vela, no la posicion que tenia cuando se guardo.
+    private fun applyTakerFromCache(interval: String, cacheKey: String) {
+        if (takerCacheKey != cacheKey) return
+        if (_state.value.selectedInterval != interval) return
         val candles = _state.value.candles
         if (candles.isEmpty()) return
-        // lo ya traido se recuerda por hora de vela, no por posicion: la lista se corre
-        if (takerCacheKey != cacheKey) {
-            takerCache.clear()
-            takerCacheKey = cacheKey
-        }
-        rows.forEach { takerCache[it.timeMs] = it.buy to it.sell }
-        if (takerCache.isEmpty()) return
-        val series = takerSeries(candles) ?: return
-        val (buy, sell) = series
-        if (_state.value.selectedInterval == interval) {
-            val delta = calculateVolDelta(buy, sell)
-            _state.value = _state.value.copy(
-                takerBuy = buy,
-                takerSell = sell,
-                volDelta = delta,
-                takerRevision = _state.value.takerRevision + 1
-            )
-            rememberTakerSnapshot(interval, buy, sell, delta, _state.value.takerRevision)
-        }
+        val (buy, sell) = takerSeriesFor(candles, takerCache) ?: return
+        // sin cambios reales no se sube la revision: un tick fallido no debe rearmar
+        // el subchart cada 2 s
+        if (buy == _state.value.takerBuy && sell == _state.value.takerSell) return
+        val delta = calculateVolDelta(buy, sell)
+        _state.value = _state.value.copy(
+            takerBuy = buy,
+            takerSell = sell,
+            volDelta = delta,
+            takerRevision = _state.value.takerRevision + 1
+        )
+        rememberTakerSnapshot(interval, buy, sell, delta, _state.value.takerRevision)
     }
 
     // buy/sell del taker por indice de vela; null si el cache no cubre ninguna vela
-    private fun takerSeries(candles: List<CandleData>): Pair<List<Pair<Long, Double>>, List<Pair<Long, Double>>>? {
-        if (takerCache.isEmpty()) return null
-        val buy = ArrayList<Pair<Long, Double>>(candles.size)
-        val sell = ArrayList<Pair<Long, Double>>(candles.size)
-        candles.forEachIndexed { i, c ->
-            val q = takerCache[c.time] ?: return@forEachIndexed
-            buy.add(i.toLong() to q.first)
-            sell.add(i.toLong() to q.second)
-        }
-        return if (buy.isEmpty()) null else buy to sell
-    }
+    private fun takerSeries(candles: List<CandleData>): Pair<List<Pair<Long, Double>>, List<Pair<Long, Double>>>? =
+        takerSeriesFor(candles, takerCache)
 
     // la pagina que se prependea necesita sus propias barras de delta; sin esto la
     // mitad izquierda del subchart queda vacia. Pide de 500 en 500 (tope de Binance).
@@ -420,6 +424,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     private val extraTfCandles = mutableMapOf<String, List<CandleData>>()
     // velas de TFs superiores para confluencia FVG real (mismo exchange que el chart)
     private val extraSmcCandles = mutableMapOf<String, List<CandleData>>()
+    // bucket del TF superior que corresponde a la ultima peticion de cada extra: los
+    // extras se refrescan cuando ese bucket cierra, no en cada tick
+    private val extraFetchedBucket = mutableMapOf<String, Long>()
     // Ultimos charts calculados por TF. Es acotado porque cada entrada conserva varias
     // series de hasta MAX_HISTORY_CANDLES; las preferencias forman parte de la clave.
     private val chartSnapshots = object : LinkedHashMap<String, CachedChartSnapshot>(4, 0.75f, true) {
@@ -534,6 +541,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                         val candles = fetchExtraCandles(tf, force)
                         if (candles.isNotEmpty()) {
                             extraTfCandles[tf] = candles
+                            extraFetchedBucket[tf] = Timeframes.bucketStartMs(tf, System.currentTimeMillis())
                             changed = true
                         }
                     } catch (e: CancellationException) {
@@ -560,6 +568,54 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         return withContext(Dispatchers.Default) {
             rows.toCandleList().forSourceInterval(source, tf)
         }
+    }
+
+    // Los extras (confluencia SMC y MAs de otro TF) se piden una vez por bucket del TF
+    // superior. Sin esto un FVG/OB de 1h/4h mitigado despues de la carga seguia como
+    // activo durante horas, y las MAs de otro TF se quedaban en la foto inicial.
+    private suspend fun refreshExtraTfIfBucketsRolled() {
+        val tfs = (extraSmcCandles.keys + extraTfCandles.keys).toSet()
+        if (tfs.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var changed = false
+        for (tf in tfs) {
+            if (!extraTfNeedsRefresh(extraFetchedBucket[tf], tf, now)) continue
+            val candles = try {
+                // force = false: respeta el cache de 30 s del repo
+                fetchExtraCandles(tf, force = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+            if (candles.isEmpty()) continue
+            extraFetchedBucket[tf] = Timeframes.bucketStartMs(tf, now)
+            if (extraSmcCandles.containsKey(tf) && extraSmcCandles[tf] != candles) {
+                extraSmcCandles[tf] = candles
+                changed = true
+            }
+            if (extraTfCandles.containsKey(tf) && extraTfCandles[tf] != candles) {
+                extraTfCandles[tf] = candles
+                changed = true
+            }
+        }
+        if (!changed) return
+        // los extras entran en el SMC y en la alineacion de las MAs de otro TF
+        closedCandleVersion++
+        val version = closedCandleVersion
+        val current = _state.value
+        if (current.candles.isEmpty()) return
+        val interval = current.selectedInterval
+        val comp = withContext(Dispatchers.Default) {
+            val c = current.candles.toChartComputation(
+                interval, _prefs.value.mas, extraTfCandles.toMap(),
+                closedVersion = version
+            )
+            overlaySmcConfluence(c.smc)?.let { c.copy(smc = it) } ?: c
+        }
+        if (_state.value.selectedInterval != interval || _state.value.candles.size != current.candles.size) return
+        _state.value = _state.value.withComputation(comp)
+        rememberChartSnapshot(interval, comp, _state.value)
     }
 
     // re-alinea MAs con el cache actual, sin red y sin mover viewport
@@ -1067,6 +1123,24 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                             tailSyncing = false
                         }
                     }
+                    // La cola solo corria al cierre, asi que en cualquier TF la vela en
+                    // curso se armaba solo con las muestras de 2 s y perdia las mechas
+                    // entre ticks. Una cola chica y sin cache la repara mientras el
+                    // bucket esta abierto (el 1h es el caso mas visible, no el unico).
+                    val lastLive = _state.value.candles.lastOrNull()
+                    val liveOpen = lastLive != null && durMs > 0L &&
+                        Timeframes.bucketStartMs(_state.value.selectedInterval, nowMs) == lastLive.time
+                    if (liveOpen && !tailSyncing && source != Brokers.TV &&
+                        nowMs - lastTailRepairAt >= LIVE_REPAIR_MS
+                    ) {
+                        lastTailRepairAt = nowMs
+                        tailSyncing = true
+                        try {
+                            syncTail()
+                        } finally {
+                            tailSyncing = false
+                        }
+                    }
                     
                     if (currentPrice > 0.0) {
                         val tickInterval = _state.value.selectedInterval
@@ -1358,6 +1432,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 // purga: los TFs viejos no se acumulan al pasear por intervalos
                 extraTfCandles.keys.retainAll(neededTfs)
                 extraSmcCandles.keys.retainAll(neededSmcTfs.toSet())
+                extraFetchedBucket.keys.retainAll((neededTfs + neededSmcTfs).toSet())
                 // TV: pintado rapido con el TF principal y los extras ya cacheados.
                 // esperar 4-5 sockets mas es lo que trababa el cambio de TF
                 if (source == "TV") {
@@ -1377,10 +1452,20 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     }
                 }
                 extrasDeferred.awaitAll().forEach { (tf, candles) ->
-                    if (candles.isNotEmpty()) extraTfCandles[tf] = candles
+                    if (candles.isNotEmpty()) {
+                        extraTfCandles[tf] = candles
+                        // bucket del TF superior al que corresponde esta foto: los extras
+                        // se vuelven a pedir cuando ese bucket cierre, no en cada tick
+                        extraFetchedBucket[tf] =
+                            Timeframes.bucketStartMs(tf, System.currentTimeMillis())
+                    }
                 }
                 smcDeferred.awaitAll().forEach { (tf, candles) ->
-                    if (candles.isNotEmpty()) extraSmcCandles[tf] = candles
+                    if (candles.isNotEmpty()) {
+                        extraSmcCandles[tf] = candles
+                        extraFetchedBucket[tf] =
+                            Timeframes.bucketStartMs(tf, System.currentTimeMillis())
+                    }
                 }
                 if (gen != chartGen) return@launch
                 // vela en curso ya formada ANTES de pintar: el bucket del socket (Bitunix)
@@ -1449,9 +1534,24 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 val smcReal = if (reusedCachedTail) null else withContext(Dispatchers.Default) {
                     overlaySmcConfluence(chartData.smc)
                 }
+                // El snapshot trae el taker indexado a SUS velas y el merge pudo dejar
+                // velas de mas (historia paginada). Se rearma por time contra la lista
+                // real en vez de copiar indices viejos a ciegas.
+                val takerNow = if (takerCacheKey == "$symbol-$normalizedInterval") {
+                    takerSeriesFor(chartData.candles, takerCache)
+                } else null
+                val deltaNow = takerNow?.let { calculateVolDelta(it.first, it.second) }
                 _state.value = state.value.withComputation(chartData).copy(
                     smc = smcReal ?: chartData.smc,
-                    isLoading = false
+                    isLoading = false,
+                    takerBuy = takerNow?.first ?: _state.value.takerBuy,
+                    takerSell = takerNow?.second ?: _state.value.takerSell,
+                    volDelta = deltaNow ?: _state.value.volDelta,
+                    takerRevision = if (takerNow != null) {
+                        _state.value.takerRevision + 1
+                    } else {
+                        _state.value.takerRevision
+                    }
                 )
                 rememberChartSnapshot(normalizedInterval, chartData, _state.value)
                 // extras ya traidos en paralelo arriba; solo refresca analisis
@@ -1464,6 +1564,10 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {}
+                // El cache de 30 s del repo puede traer la vela viva vieja: una cola de
+                // 10 filas sin cache la corrige sin forzar un reload completo. El taker
+                // lo pide el bloque de abajo (500 o 10), asi que el tail no lo repite.
+                if (source != Brokers.TV) syncTail(withTaker = false)
                 // El snapshot ya trae el histórico taker; solo se consulta la vela más reciente.
                 // Sin snapshot se conserva la carga completa para poblar el subchart.
                 syncTaker(if (cachedSnapshot?.takerBuy?.isNotEmpty() == true) 10 else 500)
@@ -1573,7 +1677,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     takerBuy = buy,
                     takerSell = sell,
                     volDelta = calculateVolDelta(buy, sell),
-                    takerRevision = _state.value.takerRevision,
+                    // los indices de TODAS las barras se corrieron: el subchart tiene
+                    // que rearmar aunque el backfill haya fallado y el tamaño no cambie
+                    takerRevision = _state.value.takerRevision + 1,
                     prependedCount = shift,
                     prependSeq = _state.value.prependSeq + 1
                 )
@@ -1589,13 +1695,17 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
     }
 
     // cola fresca mergeada por time; la historia vieja no se toca y el viewport no se mueve
-    private suspend fun syncTail() {
-        val current = _state.value
-        val interval = current.selectedInterval
-        if (current.candles.isEmpty()) {
+    private suspend fun syncTail(withTaker: Boolean = true) {
+        val first = _state.value
+        val interval = first.selectedInterval
+        if (first.candles.isEmpty()) {
             loadChartData(interval, force = true)
             return
         }
+        // extras de TF superior: solo se piden cuando su bucket cerro (nunca por tick)
+        refreshExtraTfIfBucketsRolled()
+        if (_state.value.selectedInterval != interval) return
+        val current = _state.value
         val sinceMs = current.candles.lastOrNull()?.time ?: 0L
         val rows = repository.getLatestKlines(
             symbol,
@@ -1611,40 +1721,40 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         }
         if (fresh.isEmpty()) return
         if (_state.value.selectedInterval != interval) return
-        val oldLast = current.candles.lastOrNull()?.time ?: 0L
-        val freshByTime = fresh.associateBy { it.time }
-        val merged = ArrayList<CandleData>(current.candles.size + fresh.size)
-        for (c in current.candles) {
-            merged.add(freshByTime[c.time] ?: c)
-        }
-        for (c in fresh) {
-            if (c.time > oldLast) merged.add(c)
-        }
         // Bitunix publica solo velas cerradas: el bucket vivo se sintetiza para que el
         // tick no tome la ultima por cerrada (si no, syncTail cada 2s y full reload
         // cada 3 cierres). Fuera de Bitunix ya viene del exchange y es no-op.
-        val mergedWithLive = merged.withLiveCandle(interval)
-        if (mergedWithLive.size == current.candles.size && mergedWithLive.lastOrNull()?.time == oldLast) {
+        val nowMs = System.currentTimeMillis()
+        val merge = mergeTail(current.candles, fresh, interval, nowMs)
+        if (!merge.changed) {
             // TV es snapshot: su ultima barra no avanza al ritmo del tick.
             // Recargar ahi es quemar red y flashear el chart en loop, se sale sin strike.
-            if (source == "TV") {
+            if (source == Brokers.TV) {
                 noNewCandleStreak = 0
                 return
             }
-            // el exchange aun no publica la vela; al tercer cierre, full load
-            noNewCandleStreak++
-            if (noNewCandleStreak >= 3) {
+            // se esperaba un bucket nuevo y no llego: al tercer cierre, full load
+            val dur = candleDurationMs(interval)
+            val oldLast = current.candles.lastOrNull()?.time ?: 0L
+            if (dur > 0L && nowMs >= oldLast + dur) {
+                noNewCandleStreak++
+                if (noNewCandleStreak >= 3) {
+                    noNewCandleStreak = 0
+                    loadChartData(interval, force = true)
+                }
+            } else {
+                // solo se movio la vela viva y el REST la dejo igual: nada que hacer
                 noNewCandleStreak = 0
-                loadChartData(interval, force = true)
             }
             return
         }
         noNewCandleStreak = 0
-        // la cola puede reescribir velas ya cerradas: el SMC cacheado deja de valer
-        closedCandleVersion++
+        // Solo lo cerrado invalida SMC y tails. Una correccion de la vela viva la
+        // dibuja el patch in-place del chart sin recomputar la historia.
+        if (merge.closedChanged) closedCandleVersion++
         val tailClosedVersion = closedCandleVersion
         val chartData = withContext(Dispatchers.Default) {
-            val comp = mergedWithLive.toChartComputation(
+            val comp = merge.candles.toChartComputation(
                 interval, _prefs.value.mas, extraTfCandles.toMap(),
                 closedVersion = tailClosedVersion
             )
@@ -1656,7 +1766,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         rememberChartSnapshot(interval, chartData, _state.value)
         refreshAnalysis()
         // vela recien cerrada: se corrige la proporcion real del taker una sola vez
-        syncTaker(10)
+        if (withTaker) syncTaker(10)
     }
 
     // el mismo volcado de computo en tick, full load y tail: un solo lugar pa' los 15 campos
@@ -1912,6 +2022,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         const val TAG = "CryptoDetailVM"
         // el precio y la vela en curso se refrescan siempre a este ritmo
         const val DETAIL_REFRESH_MS = 2_000L
+        // reparacion de la vela viva con la cola sin cache: no es por tick, y no sube
+        // la cadencia del resto (el detalle sigue a 2 s)
+        const val LIVE_REPAIR_MS = 30_000L
         const val CHART_RETRY_MS = 3_000L
         // con el socket vivo el REST solo refresca H/L/% y el volumen de 24h
         const val DETAIL_REST_REFRESH_MS = 30_000L
