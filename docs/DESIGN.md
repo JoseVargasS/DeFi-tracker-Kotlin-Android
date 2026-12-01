@@ -145,9 +145,12 @@ the screen.
   `set_curva([])` behaviour of the desktop, not a bug. Same px-vs-dp rule as the chart.
 - Shared components live in `presentation/components/OptionPillGrid.kt`:
   `PillOption` (data), `PillGrid` (selectable grid used by the indicator sheet), and
-  `SheetSectionTitle`. Sheet layout primitives (grid cells, dividers, chart resize divider) are
-  in `presentation/crypto_detail/sheets/SheetPrimitives.kt`; the color picker is
-  `sheets/WideColorPicker.kt`.
+  `SheetSectionTitle`. `PillGrid` takes an optional `activeBg` (default transparent, so the
+  rest of the app is unchanged): the quick-order sheet passes a gold wash
+  (`AppGold.copy(alpha = .18f)`) because there the transparent active pill read as the
+  *unselected* one on `SheetBg`. Sheet layout primitives (grid cells, dividers, chart resize
+  divider) are in `presentation/crypto_detail/sheets/SheetPrimitives.kt`; the color picker
+  is `sheets/WideColorPicker.kt`.
 - Bottom sheets: title (`SheetSectionTitle`) + `PillGrid`/`PillOption` rows + actions, on
   `SheetBg`. Keep them compact; long forms scroll, they do not shrink the chart.
 - Pair icon (`PairIcon.kt`, list rows): the real logo first (CoinCap, then Binance static, and
@@ -212,9 +215,13 @@ the screen.
   in Measure/FIBO/DRAW/LONG/SHORT modes or merge with local planned-position drawings.
 - The quick-order sheet follows the trade card rules: numeric fields are `TradeInput`
   (`BasicTextField`, `34.dp`, white text — an `OutlinedTextField` renders its value invisible
-  over `InputBg`), segments are `PillGrid`, and DRY-RUN/REAL is a small `40x22.dp` toggle
-  (`Box` + thumb): the Material `Switch` cannot go below its 48 dp touch target and covers the
-  header text. Disabled pills still show the selected one; they only dim.
+  over `InputBg`), segments are `PillGrid` with the gold `activeBg`, and DRY-RUN/REAL is a
+  small `40x22.dp` toggle (`Box` + thumb): the Material `Switch` cannot go below its 48 dp
+  touch target and covers the header text. Disabled pills still show the selected one; they
+  only dim. The leverage suffix is the real multiplication sign `×` (white, bold, `13.sp`):
+  a grey lowercase `x` next to the field does not read as leverage. The confirmation shows
+  the estimated liquidation price (aislado only); in cruzado it says it depends on your
+  balance instead of inventing a number.
 
 ---
 

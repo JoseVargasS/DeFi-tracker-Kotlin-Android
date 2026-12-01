@@ -42,6 +42,7 @@ con claves del usuario.
 | `TradeFormat.kt` | Formatos de la mesa (precio, cantidad, PnL, USDT) |
 | `TradeNumbers.kt` | Redondeos y tolerancias numéricas |
 | `TradeForms.kt` | Formulario de la tarjeta: validación, nocional, volumen de cierre |
+| `TradeMarginModes.kt` | El modo de margen de la UI y la forma exacta de cada broker (`openType`, `ISOLATION`/`CROSS`, `ISOLATED`/`CROSSED`) |
 | `QuickOrderForms.kt` | Una orden rápida por broker: símbolo, lado, margen y apalancamiento compartidos |
 | `TradeSizing.kt` | Tamaño → contratos/monedas según el paso del contrato |
 | `TradePairs.kt` | Filtro del buscador de pares |
@@ -147,6 +148,26 @@ con claves del usuario.
    brokers, arma un `TradeBatchController.Item` por broker y llama `sendBatch`: una sola
    confirmación, la misma compuerta `LOTE`, el mismo DRY-RUN y el mismo trato de resultado
    desconocido. Cada broker calcula su propia cantidad desde el nocional compartido.
+10. **El modo de margen elegido se aplica en los tres brokers y nunca se abre con el modo
+   equivocado.** MEXC lo lleva en el `openType` de la orden (1 aislado / 2 cruzado).
+   Bitunix y BingX lo guardan **en la cuenta por par**, así que el lote lee el vigente
+   (`TradeBatchController.asegurarModo`) y, si difiere, lo cambia por el gateway antes de
+   abrir; si el cambio falla (los dos lo rechazan con posición u orden abierta en el par),
+   esa tarjeta se aborta con el error del broker y no se abre. Si ni siquiera se puede leer
+   el modo, tampoco se abre. El DRY-RUN solo lo simula (`OK DRY-RUN modo …`), no toca la
+   cuenta, y el modo elegido se guarda en preferencias locales.
+11. **El break-even lleva colchón anti-deslizamiento.** `TradeTpsl.BE_SLIPPAGE_PCT` (5 pb)
+   se aplica al break-even teórico del lado de la salida (LONG sube, SHORT baja) antes de
+   redondear al tick, y `covers` se recalcula con el precio final: el SL de BE se ejecuta a
+   mercado y el relleno real se corre un poco, así el tick nunca deja pérdida. No toca el
+   plan de TP/SL, la proyección de funding ni la estimación de comisión.
+12. **La liquidación que se muestra es una estimación, no un dato del broker.**
+    `TradeSizing.liquidation(entry, long, leverage, crossed)` solo calcula el modo
+    **aislado** (`entrada × (1 − 1/apalancamiento + mantenimiento)`, con 0,5 % de tasa de
+    mantenimiento genérica); en cruzado devuelve `null` porque depende del saldo libre y
+    del resto de posiciones, y ahi la confirmación dice "depende de tu saldo". La hoja de
+    orden rápida la muestra en la confirmación (`Liquidación … (estimado, aislado)`); el
+    precio real lo publica cada broker por par.
 
 ---
 
@@ -174,10 +195,12 @@ QuickOrderSheet → QuickOrderForms.items → TradeViewModel.sendBatch
                 → TradeBatchController → TradeBrokerGateway → broker
 ```
 
-El modo de margen solo se envía a MEXC (`openType`): Bitunix y BingX usan el modo que ya
-tienen configurado en el broker. El segmento se habilita cuando **MEXC está en la selección**
-(y entonces dice "Se aplica a MEXC; Bitunix/BingX usan el modo del broker"); sin MEXC queda
-deshabilitado, mostrando igual cuál es el vigente. Los campos numéricos de la hoja usan
+El modo de margen del segmento Aislado/Cruzado se aplica en los tres brokers (regla 10):
+MEXC en el `openType` de la orden y Bitunix/BingX cambiándolo en la cuenta antes de abrir.
+El segmento está habilitado con cualquier broker seleccionado, y la confirmación dice por
+broker qué va a pasar (`Aislado (sin cambio)`, `Aislado (cambia desde Cruzado)`, `MEXC (en la
+orden)` o, en DRY-RUN, `(simulado, no toca la cuenta)`); para eso la hoja lee el modo vigente
+con `TradeViewModel.marginMode`, que es solo lectura. Los campos numéricos de la hoja usan
 `TradeInput` (`BasicTextField`, texto blanco explícito), no `OutlinedTextField`: en la hoja el
 texto salía invisible sobre `InputBg`. Mercado calcula la vista previa con el precio de
 referencia y al enviar cada broker toma su ticker; límite envía el precio del campo a todos
@@ -215,6 +238,7 @@ Cubierto por `TradeBarTest`.
 | Tamaño | contratos enteros | `qtyStep` del par | `minQty` del par |
 | Firma | HMAC + `externalOid` de 24 hex (idempotencia) | **todas** las llamadas firmadas (`signedGet`); sin firma responde `code 1`, con firma mala `10007` | HMAC; `POST` **sin** `Content-Type: application/json` |
 | Stops | `stoporder` | dos registros por par | condicionales |
+| Modo de margen | en la orden: `openType` 1/2 | cuenta por par: `get_leverage_margin_mode` / `change_margin_mode` | cuenta por par: `swap/v2/trade/marginType` (GET/POST) |
 | Modificar | cancela + espera + reenvía | `modify_order` nativo | cancela + espera + reenvía |
 | Reverse | nativo | cierra con `place_order` + `reduceOnly` (nunca flash close: deja `30016`), espera 4 s y abre la contraria | igual que Bitunix, +1 % de nocional |
 | Ritmo de escrituras | 2/s | 4/s | 2/s |
@@ -326,24 +350,25 @@ Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posici
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **175 tests de la mesa** (de 351 totales en la suite, última verificación 2026-11-28).
+Todos en JVM, sin Robolectric. **196 tests de la mesa** (de 401 totales en la suite, última verificación 2026-11-30).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
 | `domain.TradeCalendarTest` | 19 | Días, semanas, métricas del mes, `curve()` |
-| `domain.archive.TradeArchiveTest` | 14 | R1–R4, backup, cuarentena, archivo corrupto |
+| `domain.archive.TradeArchiveTest` | 16 | R1–R4, backup, cuarentena, archivo corrupto |
+| `domain.TradeTpslTest` | 13 | Plan de TP/SL, cruce, BE long/short con colchón, `priceScale` 0 y 4, funding |
+| `controller.TradeDeskControllersTest` | 12 | Stops viejos, SL/TP del lado equivocado, transporte incierto, lote y modo de margen |
 | `data.broker.TradeWritePayloadM3Test` | 12 | Payloads de TP/SL, cancelar, modificar, margen |
-| `domain.TradeTpslTest` | 11 | Plan de TP/SL, cruce, BE long/short, funding |
+| `data.broker.TradeMarginModePayloadTest` | 8 | Modo de margen de Bitunix/BingX: leer, cambiar, valores por broker, error visible |
 | `domain.TradeFormsTest` | 8 | Validación de la tarjeta y volumen de cierre |
 | `domain.TradeOperationsTest` | 8 | Agrupación de operaciones |
-| `controller.TradeDeskControllersTest` | 8 | Stops viejos, SL/TP del lado equivocado, transporte incierto, lote |
 | `data.broker.BitunixTradeClientTest` | 8 | Firmas, ticker como lista suelta, stops |
 | `controller.TradeControllerTest` | 7 | Abrir/cerrar dry y real, resultado incierto |
 | `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
-| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 5 / 2 | Neto, tamaño, nocional |
-| `domain.TradeQuickOrderTest` | 8 | PnL vivo, cantidad/tamaño, símbolos, BE y órdenes rápidas multi-broker |
+| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 8 / 2 | Neto, tamaño, **liquidación estimada**, nocional |
+| `domain.TradeQuickOrderTest` | 10 | PnL vivo, cantidad/tamaño, símbolos, BE, modo de margen por broker y órdenes rápidas |
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |

@@ -4,29 +4,32 @@ Android app for tracking crypto pairs, interactive price charts, multi-chain wal
 
 ## What The App Does
 
-Octopus is organized around three main tabs:
+Octopus is organized around three main tabs plus the Trading Zone:
 
-- `Pairs`: track USDT crypto pairs (Binance spot + MEXC futures), search symbols, view live prices, open detail charts, and review RSI divergence alerts from the bell icon.
+- `Pairs`: track USDT crypto pairs across **Binance spot, MEXC futures, Bitunix futures and BingX futures**, search symbols, view live prices, open detail charts, and review RSI divergence alerts from the bell icon.
 - `Wallet`: save wallet addresses, inspect multi-chain token balances, copy/delete wallets, and refresh balances.
 - `History`: inspect wallet transactions grouped by network using CoinStats wallet transactions.
+- `Trading Zone`: real-money desk (positions, orders, history, calendar) for MEXC, Bitunix and BingX with the user's own keys, plus the quick order sheet reachable from the chart.
 
 The detail screen includes candlestick charts, volume, Bollinger Bands, StochRSI, MACD, RSI divergence marks (`Bull`/`Bear` plus early `Pre-Bull`/`Pre-Bear`), moving averages and SMC overlays.
 
 ## Current Features
 
-- Real-time pair tracking for Binance-backed symbols plus MEXC perpetual futures.
-- Search and add tracked crypto pairs.
-- Pair detail screen with candlestick chart, live price updates, volume, Bollinger Bands, StochRSI, RSI divergences, MACD, taker volume, moving averages, and SMC structure/zones.
-- Push alerts for RSI divergences (`Pre-Bull`/`Pre-Bear` early signals that upgrade to `Bull`/`Bear` on confirmation) on tracked MEXC futures pairs, with a foreground monitor scanning every 60s across configurable timeframes (default `5m`, `15m`, `30m`, `1h`).
+- Real-time pair tracking for Binance, MEXC, Bitunix and BingX: one live price socket per exchange, shared by the whole app, plus a selective REST fallback that only asks for what the socket does not cover.
+- Search and add tracked crypto pairs (a pair is `(symbol, source)`, so the same USDT pair on two brokers is two rows).
+- Pair detail screen with candlestick chart, live price updates (2 s in every timeframe while the screen is at least `STARTED`), volume, Bollinger Bands, StochRSI, RSI divergences, MACD, taker volume (Binance Futures for every source), moving averages and SMC structure/zones.
+- Chart scroll-back: dragging to the left edge loads older candles (up to 10 000 per timeframe) while keeping your zoom and the highlight, with a history-start marker when the exchange runs out.
+- Push alerts for RSI divergences (`Pre-Bull`/`Pre-Bear` early signals that upgrade to `Bull`/`Bear` on confirmation) across all four brokers, with a foreground monitor scanning every 60s across configurable timeframes (default `5m`, `15m`, `30m`, `1h`).
 - Alerts bottom sheet behind the bell icon: unread dot, arrow icons per direction, tap-to-open chart on the alert timeframe, and mark-all-seen action.
 - Saved wallet list backed by Room.
 - Multi-chain wallet balances through CoinStats.
 - Transaction history through CoinStats, grouped by network.
-- Price alerts per pair, supporting LONG/SHORT targets or ranges, persisted locally and delivered by the foreground monitor, with a notification tone chosen from the system picker.
+- Price alerts per pair, supporting LONG/SHORT targets or ranges, persisted per source and delivered by the foreground monitor, with a notification tone chosen from the system picker.
 - Chart drawings, Fibonacci retracements, and LONG/SHORT position overlays persisted per symbol.
 - Pan started on a locked Fibonacci or drawing overlay keeps the chart smooth from the current touch position.
 - Pulse analysis sheet with multi-timeframe moving-average confluence, support/resistance, RSI divergence, sweep/reclaim, and market-structure context.
-- Trading Zone: read positions, orders, balances and history from MEXC, Bitunix and BingX with the user's own keys, and write orders (open, close, TP/SL, break-even, margin, cancel, modify, reverse, batch) **always starting in DRY-RUN**, with a confirmation dialog per write and a local `trades.log`.
+- Quick order sheet on the chart: multi-select brokers, shared margin/leverage, Aislado/Cruzado margin mode (MEXC sends it in the order; Bitunix and BingX change it on the account before opening), estimated liquidation price in the confirmation, and one batch send through the Trading Zone rules.
+- Trading Zone: read positions, orders, balances and history from MEXC, Bitunix and BingX with the user's own keys, and write orders (open, close, TP/SL, break-even, margin, cancel, modify, reverse, batch) **always starting in DRY-RUN**, with a confirmation dialog per write and a local `trades.log`. Break-even carries a 5 bp anti-slippage buffer before rounding to the tick.
 - Compose navigation with animated transitions.
 - Dark Material 3 UI tuned for a trading/portfolio app.
 - Splash screen with app branding.
@@ -110,6 +113,8 @@ app/src/main/java/com/defitracker/app/
 |   |   |   |-- SmcOverlayRenderer.kt
 |   |   |   |-- StochRsiChart.kt
 |   |   |   |-- TakerChart.kt
+|   |   |   |-- TakerSeries.kt
+|   |   |   |-- TailMerge.kt
 |   |   |   `-- VolumeOverlayRenderer.kt
 |   |   |-- ClosedCandleCache.kt
 |   |   |-- CryptoDetailScreen.kt
@@ -137,7 +142,14 @@ app/src/main/java/com/defitracker/app/
 |   |   `-- Smc.kt
 |   |-- crypto_list/
 |   |-- transactions/
-|   |-- tradedesk/          (Trading Zone: domain, data, session, controller, ui, service)
+|   |-- tradedesk/          (Trading Zone)
+|   |   |-- domain/        (pure rules + tests: TP/SL, break-even, sizing, liquidation,
+|   |   |                   margin modes, rate gate, models)
+|   |   |-- data/          (broker clients, keystore, config.json, trades.log)
+|   |   |-- session/       (live session, broker gateway, key store holder)
+|   |   |-- controller/    (the only code that writes to a broker)
+|   |   |-- ui/            (TradeScreen, quick order sheet)
+|   |   `-- service/       (read-only TradeWatchService)
 |   `-- wallet/
 |-- ui/theme/
 |-- DeFiTrackerApp.kt
@@ -154,10 +166,14 @@ The app currently has clients for several APIs:
 
 - Binance: symbol search, ticker stats, prices, and klines.
 - Binance WebSocket: `BinanceTickerStream` streams spot mini-tickers for live Pairs prices.
-- Binance Futures: `BinanceFuturesApi` supplies unauthenticated taker buy/sell volume for the optional chart subpanel.
+- Binance Futures: `BinanceFuturesApi` supplies unauthenticated taker buy/sell volume for the optional chart subpanel, for every source.
 - MEXC Futures: perpetual contract list, REST tickers/klines, and `MexcTickerStream` for live futures prices and RSI divergence scans.
+- Bitunix futures: contract list, REST tickers/klines, and `BitunixTickerStream` (a `PING` text frame every 20 s keeps the socket alive, and the trade channel builds the live candle bucket).
+- BingX futures: contract list, REST tickers/klines, and `BingxTickerStream` (gzip binary frames decompressed in-app).
 - TradingView: `TradingViewClient` uses a WebSocket chart session for the `TV` source, including timeframe resolution mapping and short-lived memoization.
 - CoinStats: wallet balances and transaction history.
+
+All four ticker sockets converge in `CryptoRepositoryImpl.observeLivePrices()`, which is **shared** (one socket per exchange for the whole app): collecting a cold copy opens a second one. The detail screen trusts the socket only while its tick is fresh (15 s) and falls back to REST otherwise.
 
 ### API Keys
 
@@ -214,8 +230,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 ### Unit Tests
 
-56 JVM unit tests cover the pure chart math (RSI, MACD, SMC, signals, formatting), the
-incremental indicator tail, its cache key contract and the alert sound rules:
+401 JVM unit tests (63 classes, no Robolectric) cover the pure chart math (RSI, MACD, SMC, signals, formatting), the incremental indicator tail and its cache key contract, the alert sound rules, and the whole Trading Zone domain (TP/SL and break-even, sizing, liquidation estimate, margin mode per broker, write payloads on the wire, batch and controller flows, `trades.log`, archive):
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
@@ -244,10 +259,10 @@ Files:
 
 Behavior:
 
-- Loads available USDT symbols from Binance (spot) and MEXC (futures).
-- Adds/removes tracked pairs stored in Room.
-- Refreshes prices periodically.
-- Receives live Binance spot and MEXC futures prices through reconnecting WebSocket streams.
+- Loads available USDT symbols from Binance (spot) and MEXC, Bitunix and BingX (futures).
+- Adds/removes tracked pairs stored in Room, keyed by `(symbol, source)`.
+- Refreshes prices selectively: only the pairs the socket does not cover (TradingView pairs, pairs without a tick for 30 s, pairs still at `0.00`).
+- Receives live Binance spot and MEXC, Bitunix and BingX futures prices through reconnecting WebSocket streams.
 - Bell icon with unread dot opens the alerts bottom sheet (RSI divergence history, timeframe filters, monitoring toggle, mark-all-seen).
 - Tapping an alert navigates to the pair chart on the alert timeframe.
 
@@ -292,11 +307,13 @@ Files:
 
 Behavior:
 
-- Reads `symbol`, `source`, and optional `interval` from navigation arguments (alerts open the chart directly on their timeframe).
+- Reads `symbol`, `source`, and optional `interval` from navigation arguments (alerts open the chart directly on their timeframe, and the last used interval is remembered when the argument is empty).
 - Loads pair details and kline data from Binance, MEXC Futures, or TradingView depending on `source`.
 - Receives Binance Futures taker buy/sell volume when the optional `C/V Taker` subchart is enabled and aligns it by candle time.
 - Computes Bollinger Bands, moving averages, StochRSI, RSI, MACD, RSI divergences, SMC overlays, and Pulse inputs off the main thread where applicable.
 - Every 2 s tick only the last point of each series is recalculated (`IndicatorTail`) and the SMC is reused while the closed candles do not change (`ClosedCandleCache`); the full history is recomputed on candle close, timeframe change or settings change.
+- Dragging to the left edge asks the exchange for the previous candle batch (one at a time, up to 10 000 candles per timeframe) and marks the first available candle when the exchange has no more history.
+- The quick order sheet (LONG/SHORT on MEXC, Bitunix and BingX) reuses the Trading Zone batch path, applies the chosen margin mode per broker and shows the estimated liquidation price in the confirmation.
 - The drawn candle dataset is rebuilt only when the candle window, the interval or an indicator setting changes; otherwise the last point is patched in place. This is what keeps pan/zoom and new candles in sync.
 - Filled/mitigated SMC zones are not drawn (only active zones, with dashed border and tag), and the chart reopens on the last timeframe you were watching.
 - Paints confirmed (`Bull`/`Bear`) and early (`Pre-Bull`/`Pre-Bear`) RSI divergence marks, plus OKX-style text-only SMC tags (BOS/CHoCH/EQ/FVG) placed off candle bodies.
@@ -352,6 +369,7 @@ Behavior:
 - Reads balances, positions, open orders, funding and history from the three brokers; the four bottom tabs are the same as the desktop app (Positions, Orders, History, Calendar).
 - Writes go through `TradeBrokerGateway` with a confirmation dialog, a per-broker rate gate and **DRY-RUN on by default** on every cold start. DRY-RUN is never persisted; open/close are blocked while it is on, while TP/SL, break-even and margin pass through it.
 - A transport failure is treated as an **unknown result**: the order is never re-sent automatically, and a read-only verification asks the broker what actually happened.
+- Margin mode (Aislado/Cruzado) is chosen per quick order: MEXC carries it in the order (`openType` 1/2), while Bitunix and BingX store it per pair on the account, so the batch reads the current mode and changes it before opening, aborting that item with the broker error if the change is rejected.
 - Keys are stored encrypted in the phone keystore (`tradedesk/data/keys/TradeKeyStore.kt`) and never reach a log, an error message or a notification.
 - `config.json` (deck cards), `operaciones.json` (local operations archive, merged with R1–R4), `trades.log` (1 MB × 3 rotation) and the CSV export live under `filesDir/tradedesk/`.
 - The optional `TradeWatchService` is a read-only foreground service: it shows open positions and PnL in a notification.
@@ -380,7 +398,7 @@ DAOs:
 - `DivAlertDao`
 - `PriceAlertDao`
 
-The database is version 6. `MIGRATION_5_6` adds the `price_alerts` table without changing existing data, and `AppModule.kt` registers it before the development fallback `fallbackToDestructiveMigration()`. Add an explicit migration for every future production-facing schema change.
+The database is version 7. `MIGRATION_5_6` adds the `price_alerts` table without touching existing data, and `MIGRATION_6_7` rebuilds `tracked_pairs` with the composite `(symbol, source)` primary key (new table → copy rows → drop → rename). `AppModule.kt` registers both before the development fallback `fallbackToDestructiveMigration()`. Add an explicit migration for every future production-facing schema change: the fallback wipes local Room data.
 
 ## Dependency Injection
 
@@ -402,7 +420,7 @@ It provides:
 - Do not make aggressive parallel calls to CoinStats; it can hit rate limits quickly.
 - Keep divergence scans sequential with delays; parallelizing MEXC kline calls risks 429s. Android requires the monitor's foreground service notification; its channel stays silent and icon-free by design.
 - Some third-party wallet transaction feeds include spam/fake tokens. UI should display the data clearly, but future filtering may be needed.
-- `MIGRATION_5_6` preserves existing Room data while adding price alerts; the fallback can still wipe local Room data if a future schema change has no registered migration.
+- `MIGRATION_5_6` and `MIGRATION_6_7` preserve existing Room data (price alerts, and the composite `(symbol, source)` key on tracked pairs); the fallback can still wipe local Room data if a future schema change has no registered migration.
 - API keys should not remain hard-coded for a public release.
 - A price alert can end up silent if the saved tone stops existing (for example after the media provider reindexes its ids). The app deliberately does not probe or "validate" the URI: it has no media read permission and the sound is played by the system. Picking the tone again creates a fresh channel and fixes it.
 - `MediaPlayer: NullPointerException: uri` lines in logcat come from MIUI/HyperOS and its hour-of-day notification sound, not from this app.

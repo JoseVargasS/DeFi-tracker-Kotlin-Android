@@ -4,8 +4,9 @@ Audience: any agent (or human) that needs to build, install, measure or profile 
 app. Read this before adding a temporary probe, running adb, or reporting a
 performance claim.
 
-State: reflects the working tree after chart lifecycle pausing (2026-11-24, **345 unit tests /
-55 classes** green). Read the count from the test results, not from this line.
+State: reflects the working tree after the trade-desk margin mode and break-even buffer
+(2026-11-30, **401 unit tests / 63 classes** green). Read the count from the test results,
+not from this line.
 
 > Rules live in `AGENTS.md`. This document has the recipes.
 
