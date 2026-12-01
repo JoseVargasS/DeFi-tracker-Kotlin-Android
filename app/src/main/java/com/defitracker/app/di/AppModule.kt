@@ -166,7 +166,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAppDatabase(app: Application): AppDatabase {
-        return Room.databaseBuilder(
+        // El fallback destructivo SOLO en debug: en release, un schema sin migracion
+        // registrada debe explotar en vez de borrarle los datos al usuario.
+        val builder = Room.databaseBuilder(
             app,
             AppDatabase::class.java,
             Constants.DATABASE_NAME
@@ -174,8 +176,8 @@ object AppModule {
             com.defitracker.app.data.local.MIGRATION_5_6,
             com.defitracker.app.data.local.MIGRATION_6_7
         )
-            .fallbackToDestructiveMigration()
-            .build()
+        if (com.defitracker.app.BuildConfig.DEBUG) builder.fallbackToDestructiveMigration()
+        return builder.build()
     }
 
     @Provides

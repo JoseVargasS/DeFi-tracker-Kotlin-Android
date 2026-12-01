@@ -289,7 +289,7 @@ MIGRATION_5_6
 MIGRATION_6_7
 ```
 
-`MIGRATION_5_6` adds the `price_alerts` table without touching existing data. `MIGRATION_6_7` rebuilds `tracked_pairs` with the composite `(symbol, source)` key, copying every row (new table → copy → drop → rename). `AppModule` registers both migrations and still keeps `fallbackToDestructiveMigration()` as a last-resort development fallback. Do not bump schema casually; add and register an explicit migration for every production-facing schema change.
+`MIGRATION_5_6` adds the `price_alerts` table without touching existing data. `MIGRATION_6_7` rebuilds `tracked_pairs` with the composite `(symbol, source)` key, copying every row (new table → copy → drop → rename). `AppModule` registers both migrations and keeps `fallbackToDestructiveMigration()` **only when `BuildConfig.DEBUG`**: a release build never wipes local data because a migration is missing. Do not bump schema casually; add and register an explicit migration for every production-facing schema change.
 
 - `tracked_pairs` is keyed by `(symbol, source)`, not by `symbol`: the same `AVAXUSDT` exists on Binance and Bitunix, and `AVAX-USDT` on BingX. A symbol-only key silently replaces the other broker's row on upsert and makes deleting one pair delete all of them, so every insert and every delete must carry both fields.
 - The Room `PRIMARY KEY` column order in a migration must match the entity's `primaryKeys` order, or Room fails schema validation at open time.
