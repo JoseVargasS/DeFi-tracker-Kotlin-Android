@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.defitracker.app.presentation.components.PillGrid
@@ -92,6 +93,8 @@ fun QuickOrderSheet(
     // modo vigente por broker: solo para la confirmacion (lectura)
     var modosVigentes by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var consultandoModo by remember { mutableStateOf(false) }
+    // modo propio por broker: pisa al compartido solo para ese broker
+    var modosPorBroker by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val selectedOrder = brokers.filter { it in selected }
     val marginValue = TradeForms.parseNumber(margin) ?: 0.0
@@ -136,8 +139,12 @@ fun QuickOrderSheet(
         leverage = leverage,
         margin = margin,
         marginMode = marginMode,
-        limitPrice = if (tipo == "Límite") limitValue else null
+        limitPrice = if (tipo == "Límite") limitValue else null,
+        marginModeByBroker = modosPorBroker
     )
+
+    // modo efectivo de un broker: su override, o el compartido
+    fun modoEfectivo(broker: String): String = modosPorBroker[broker] ?: marginMode
 
     // Abre la confirmacion y, si es REAL, lee el modo vigente de cada broker
     // para decir si el lote va a cambiarlo. En DRY-RUN no se toca la cuenta.
@@ -156,13 +163,14 @@ fun QuickOrderSheet(
     }
 
     fun modoDe(broker: String): String {
-        if (broker == TradeBrokers.MEXC) return "$marginMode (en la orden)"
-        if (dryRun) return "$marginMode (simulado, no toca la cuenta)"
-        if (consultandoModo) return "$marginMode (consultando modo vigente…)"
+        val modo = modoEfectivo(broker)
+        if (broker == TradeBrokers.MEXC) return "$modo (en la orden)"
+        if (dryRun) return "$modo (simulado, no toca la cuenta)"
+        if (consultandoModo) return "$modo (consultando modo vigente…)"
         return when (val actual = modosVigentes[broker]) {
-            null -> "$marginMode (no se pudo leer el vigente)"
-            marginMode -> "$marginMode (sin cambio)"
-            else -> "$marginMode (cambia desde $actual)"
+            null -> "$modo (no se pudo leer el vigente)"
+            modo -> "$modo (sin cambio)"
+            else -> "$modo (cambia desde $actual)"
         }
     }
 
@@ -173,8 +181,8 @@ fun QuickOrderSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // cabecera: titulo y DRY-RUN (dorado) / REAL (rojo)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -262,18 +270,38 @@ fun QuickOrderSheet(
             if (tipo == "Límite") {
                 QuickNumberField("Precio límite", limitText, { limitText = it }, Modifier.fillMaxWidth(), "")
             }
-            // una linea por broker: cuanto sale
+            // una linea por broker: cuanto sale y su modo propio. Cada cuenta de broker
+            // puede estar en otro modo: el chip pisa al compartido solo para ese
+            // broker y el lote lo deja vigente antes de abrir.
             selectedOrder.forEach { broker ->
                 val p = previews[broker]
                 val cantidad = p?.quantity ?: "—"
                 val unidad = p?.unit ?: ""
                 val nota = p?.nota.orEmpty()
-                Text(
-                    "${TradeBrokers.title(broker)} · $cantidad $unidad · ${TradeFormat.usdt(notional)} USDT" +
-                        if (nota.isEmpty()) "" else " · $nota",
-                    color = if (p?.ok == true) TextGray else AppRed,
-                    fontSize = 10.sp
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "${TradeBrokers.title(broker)} · $cantidad $unidad · ${TradeFormat.usdt(notional)} USDT" +
+                            if (nota.isEmpty()) "" else " · $nota",
+                        color = if (p?.ok == true) TextGray else AppRed,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    QuickModeChip(
+                        modo = modoEfectivo(broker),
+                        enabled = marginModeEditable,
+                        onToggle = {
+                            modosPorBroker = modosPorBroker + (
+                                broker to if (modoEfectivo(broker) == "Aislado") "Cruzado" else "Aislado"
+                                )
+                        }
+                    )
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -318,7 +346,16 @@ fun QuickOrderSheet(
                     val unidad = p?.unit ?: ""
                     add(
                         TradeBrokers.title(item.exchange) to
-                            "${item.symbol} · $cantidad $unidad · ${modoDe(item.exchange)}"
+                            "${item.symbol} · $cantidad $unidad · ${modoDe(item.exchange)}" +
+                            // liquidacion de ESE broker: cada uno puede publicar su
+                            // propia tasa de mantenimiento en el catalogo
+                            (TradeSizing.liquidation(
+                                entry = orderPrice,
+                                long = side == "LONG",
+                                leverage = levValue,
+                                crossed = modoEfectivo(item.exchange) == "Cruzado",
+                                mmr = TradeSizing.mmrFor(viewModel.market(item.exchange, item.symbol))
+                            )?.let { " · Liq. ${TradeFormat.price(it)}" } ?: " · Liq. —")
                     )
                 }
             },
@@ -362,14 +399,14 @@ private fun QuickNumberField(label: String, value: String, onChange: (String) ->
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // TradeInput: BasicTextField de 34 dp con texto blanco y cursor dorado.
+            // TradeInput: BasicTextField de 30 dp con texto blanco y cursor dorado.
             // OutlinedTextField media 56 dp y aca el numero salia invisible sobre InputBg
             TradeInput(
                 value = value,
                 onValueChange = onChange,
                 modifier = Modifier.weight(1f),
                 numeric = true,
-                height = 34.dp
+                height = 30.dp
             )
             if (suffix.isNotEmpty()) {
                 // el signo de multiplicacion de verdad: una "x" gris no se lee
@@ -382,6 +419,32 @@ private fun QuickNumberField(label: String, value: String, onChange: (String) ->
                 )
             }
         }
+    }
+}
+
+// Chip de modo de margen de UN broker: un solo boton que dice el modo vigente
+// y alterna Aislado/Cruzado al tocarlo. Ocupa una linea y no duplica el estado.
+@Composable
+private fun QuickModeChip(modo: String, enabled: Boolean, onToggle: () -> Unit) {
+    val cruzado = modo == "Cruzado"
+    Box(
+        modifier = Modifier
+            .height(24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (cruzado) AppRed.copy(alpha = 0.16f) else AppGold.copy(alpha = 0.18f)
+            )
+            .clickable(enabled = enabled) { onToggle() }
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = modo,
+            color = Color.White,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 
