@@ -97,8 +97,18 @@ Rules:
   foreign index and produced the spikes.
 - Do not "simplify" the key back to `symbol+interval`. It is the regression that froze the
   chart: new candles arrived in state but never reached the dataset.
-- `alignViewportXWith(force = isNewDataset && !tfSwitching, ...)`: offsets are recalculated
-  only for a real dataset change, never per tick.
+- `alignViewportXWith(force = ..., ...)`: offsets are recalculated only when the content
+  **rectangle** can actually change — the price chart passes `!keepZoom || prepended > 0`
+  (first mount / new TF-pair / history prepend) and a subchart passes `firstMount`. It used to
+  be `isNewDataset`, which is true on every candle close: the price chart, four subcharts and
+  the offsets were reset once per minute and the whole stack flashed. A candle close keeps the
+  same margins, so there is nothing to recalculate.
+- A subchart at a candle close does **not** rebuild its `LineData`/`BarData`: the series grew
+  exactly one point at the end (`tailGrewByOne`, `chart/ChartResizeMath.kt`), so the last drawn
+  point is replaced and the new one appended (`syncTail` / `syncStackedTail` in
+  `ChartUpdates.kt`). A rebuild replaces the data object, which resets offsets and highlight and
+  repaints the sub. Anything else (TF, pair, history prepend, a jump larger than one) still
+  rebuilds.
 
 ---
 
@@ -161,6 +171,32 @@ Rules:
   close/high/low must not move.
 - `applySyncAndInitialZoom` repositions inside `post { }`. Anything that repositions the
   matrix must not race with that block (see §7).
+- **Panel resize (the drag dividers) never touches data.** While a divider is being dragged
+  only the heights change: the price chart and every subchart early-return from their update
+  block (`resizing`), so no dataset, no offsets and no viewport matrix is recalculated. When
+  the finger lifts, one normal pass re-syncs the stack (`syncSubFrame` + `alignViewportXWith`
+  with `force = false`). Rebuilding mid-drag reset the offsets on every frame and the stack
+  jumped under the finger.
+- The divider math is pure and unit-tested (`chart/ChartResizeMath.kt`,
+  `ChartResizeMathTest`): `weightDeltaForDrag(dyPx, containerPx, totalWeight)` divides by the
+  **measured** height of the container that actually holds the weights (not the whole screen)
+  and `splitWeightDelta` clamps once against both panes' min/max. The old code divided by the
+  full chart area (so the border lagged the finger, which felt stuck) and clamped twice in
+  sequence (so one pane could end outside its own limit). The divider itself is a
+  `draggable` in a 24 dp strip (`sheets/SheetPrimitives.kt`, `DIVIDER_H`); `detectDragGestures`
+  inside the scrollable column lost the first movement. The `tight` (scroll) mode of the subs
+  is frozen from `onDragStart`, otherwise crossing the threshold mid-gesture re-arms the
+  layout and the stack jumps.
+- The **last** sub panel always has a closing handle below it, fixed at the bottom of the subs
+  box (outside the scroll column, so it is always reachable). Its divider above only trades
+  height with its neighbour, so without the closing one the bottom panel could not grow
+  against the price chart at all. Dragging it down grows the last panel and shrinks the price
+  by the same weight while all the other panels keep their size.
+- A reload of the **same** pair/TF/source with candles already on screen is silent: the
+  ViewModel only sets `isLoading` for a new context (`cachedSnapshot == null && !silentReload`),
+  and the progress bar / error line float over the stack instead of being laid out inside the
+  column. A bar that participates in the layout shrinks every chart by 3 dp when it appears and
+  the stack jumps on each tail repair.
 - Last used timeframe is remembered in `IndicatorPrefsRepository.lastChartInterval`
   (written in `loadChartData`, read in the ViewModel `init` when the nav argument is empty).
   It is in-memory only by design.
@@ -380,6 +416,7 @@ instead of staying painted forever. The confirmed list is untouched by this rule
 | `LivePriceFeedTest` (7) | the socket freshness guard: a dead socket must fall back to REST instead of freezing the price |
 | `ChartIntervalsTest` (14) | the timeframe mapping and the calendar aggregation shared by the chart and the alert scanner (the scanner must ask for the same candles) |
 | `SmcTagAnchorTest` (12) | tag geometry (§7): `smcZoneRightEdge`, `smcTagAnchor` (default and custom gap) and the `smcTagTop` matrix — the tag sits on top of its own box without stretching or stacking, and a tag that does not fit the visible panel is simply not drawn |he same candles the chart shows), plus the Y fit range and the history merge/prepend math |
+| `ChartResizeMathTest` (9) | the drag divider (§3): a 40 px drag moves the border 40 px against the measured container height, one clamp respects both panes' min/max, and `tailGrewByOne` only accepts "same pair/TF, same left edge, exactly one more point" |
 
 Any change to the tail, the gate or a series shape must keep these green; if a new series
 is added, extend `IndicatorTailTest` with its last-value comparison.
@@ -394,7 +431,17 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
 - **`applySyncAndInitialZoom`** — repositioning happens in `post { }`; do not reorder the
   calls around `chart.data = ...`, `notifyDataSetChanged()` and the matrix restore.
 - **`alignViewportXWith`** — offsets vs margins: it passes *margins* to
-  `setViewPortOffsets`, and passing `contentBottom()` there collapses the rect.
+  `setViewPortOffsets`, and passing `contentBottom()` there collapses the rect. The `force`
+  flag must stay tied to a real rectangle change (§2): `isNewDataset` fires on every candle
+  close and resetting the offsets there flashes the whole stack once per minute.
+- **The `resizing` fast-return in the chart update blocks** — while a divider is dragged only
+  the height changes. Removing the guard or rebuilding data there re-arms the offsets every
+  frame and the stack jumps under the finger. Do not replace it with a data key: the guard is
+  about the gesture, not the candles.
+- **`tailGrewByOne` + `syncTail`/`syncStackedTail`** — the sub tail patch assumes the drawn
+  dataset is exactly one point short and that the last drawn point is the live candle. If a
+  series can shrink, reorder or gain more than one point, it must fall back to the full
+  rebuild; `ChartResizeMathTest` is the contract for the predicate.
 - **`updateLastCandleInPlace` / `updateLastMAInPlace`** — index arithmetic on live datasets.
 - **`SmcOverlayRenderer` mitigated zones** — filled/mitigated zones must stay **hidden**
   (explicit user requirement). Only active zones are drawn, with a side-coloured dashed border
@@ -485,6 +532,12 @@ adb -s <serial> shell svc power stayon false
   then **remove the probe** and grep for leftovers before reporting.
 - Expected steady state on 1m: ~20 chart updates/min and **1 dataset rebuild/min**
   (one per closed candle). A rebuild per tick means the gate regressed.
+- Candle close: the price chart rebuilds once (expected), the **subcharts do not** — their
+  dataset is patched, and `resetViewPortOffsets` must not run. Probes in the update blocks and
+  in `alignViewportXWith`'s `force` branch tell them apart in one logcat line.
+- Divider drag: probe the divider's `positionInRoot()` to get the strip's y, `input swipe` it,
+  and check that the weights before/after keep their **sum** (a lost clamp shows up as a
+  changed total) while the border moved by roughly the dragged pixels.
 - The app has no media permissions; unit tests have no Robolectric/`returnDefaultValues`,
   so keep decision logic free of `Uri`, `Settings` and `Context` if you want it tested.
 
@@ -520,7 +573,7 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | `chart/DrawOverlayRenderer.kt` | drawing tools: hit testing, dragging, shape + text rendering. |
 | `chart/PositionOverlayRenderer.kt` | LONG/SHORT geometry, labels, hit testing, dragging. |
 | `chart/ChartRendering.kt` | shared axes, renderers, typography, datasets, MA labels, initial candle window. |
-| `chart/ChartUpdates.kt` | in-place live-tick updates (candles, MAs, StochRSI, RSI, MACD). |
+| `chart/ChartUpdates.kt` | in-place live-tick updates (candles, MAs, StochRSI, RSI, MACD) and the sub tail patch (`syncTail`, `syncStackedTail`). |
 | `chart/ChartSynchronization.kt` | subchart refs, pan forwarding, viewport/zoom sync, highlight propagation, `highlightXSafe`. |
 | `chart/ChartHighlight.kt` | safe crosshair highlights: `dataIndex` fix, block lookup, `highlightSafe`. |
 
@@ -546,6 +599,7 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | `FibDrawing.kt`, `DrawOverlay.kt`, `PositionOverlay.kt` | overlay models and their persistence codecs. |
 | `ClosedCandleCache.kt` | single-value cache for closed-candle-only results (today the SMC). |
 | `IndicatorTail.kt` | incremental tail of the chart series, `indicatorTailKey`, fallbacks. |
+| `ChartResizeMath.kt` | panel-height drag math (px → weight, single-clamp split) and `tailGrewByOne`, the predicate that decides sub tail patch vs full rebuild. |
 
 ### 9.5 Sheets and preferences
 
