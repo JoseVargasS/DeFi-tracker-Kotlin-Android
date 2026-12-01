@@ -502,10 +502,10 @@ fun higherConfluenceTfs(current: String): List<String> {
 }
 
 fun detectFvgConfluenceMultiTF(
-    ownFvg: List<SmcZone>,
+    ownZones: List<SmcZone>,
     higher: Map<String, List<CandleData>>
 ): List<SmcConfluenceBand> {
-    val mine = ownFvg.filter { it.kind == SmcZoneKind.FVG && !it.mitigated }
+    val mine = ownZones.filter { it.kind == SmcZoneKind.FVG && !it.mitigated }
     if (mine.isEmpty() || higher.isEmpty()) return emptyList()
     val bands = ArrayList<SmcConfluenceBand>()
     higher.forEach { (label, candles) ->
@@ -521,7 +521,9 @@ fun detectFvgConfluenceMultiTF(
             }
         }
     }
-    return mergeConfluenceBands(markObOverlap(bands, ownFvg))
+    // los OB propios tambien cuentan: markObOverlap filtra kind == ORDER_BLOCK, asi que
+    // pasarle solo los FVG dejaba el "+OB" del tag sin marcar nunca
+    return mergeConfluenceBands(markObOverlap(bands, ownZones))
 }
 
 // OBs de otro TF que pisan tus OB = bandas superpuestas, misma idea que el FVG

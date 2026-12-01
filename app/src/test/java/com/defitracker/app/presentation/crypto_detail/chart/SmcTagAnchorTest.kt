@@ -1,6 +1,7 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,5 +41,21 @@ class SmcTagAnchorTest {
     fun `zero width bar degrades to the old behaviour plus the gap`() {
         // sin datos de barra el borde cae en el centro: el gap sigue salvando al tag
         assertEquals(500f + SMC_TAG_GAP, smcTagAnchor(smcZoneRightEdge(500f, 0f)), 0f)
+    }
+
+    @Test
+    fun `the tag stays at the top of its own rectangle`() {
+        // 100 es el tope de la zona: el chip se pega ahi y no se mueve a buscar hueco
+        assertEquals(102f, smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f))
+        // da igual el orden vertical de los puntos
+        assertEquals(102f, smcTagTop(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f))
+    }
+
+    @Test
+    fun `a tag that does not fit in the panel is not drawn`() {
+        // cruza el borde superior
+        assertNull(smcTagTop(10f, 40f, 18f, contentTop = 50f, contentBottom = 300f))
+        // se sale por abajo: no se reubica, simplemente no se dibuja
+        assertNull(smcTagTop(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f))
     }
 }

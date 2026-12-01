@@ -451,7 +451,6 @@ internal class PriceCombinedChart(
     // buffers reutilizables en onDraw para evitar allocaciones por frame
     internal val chartScratchPt = FloatArray(2)
     internal val chartScratchRect = RectF()
-    internal val smcPlacedTagsPool = ArrayList<RectF>()
     
     internal var lastTouchYPx = -1f
     // X libre del dedo pa' que la cruz pase la ultima vela (lienzo infinito)

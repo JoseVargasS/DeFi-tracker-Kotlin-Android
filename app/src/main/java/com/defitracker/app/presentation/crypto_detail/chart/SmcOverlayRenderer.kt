@@ -25,6 +25,19 @@ internal fun smcZoneRightEdge(endXPx: Float, halfBar: Float): Float = endXPx + h
 // Ancla del tag: fuera de la vela y con aire, nunca encima.
 internal fun smcTagAnchor(rightEdge: Float, gap: Float = SMC_TAG_GAP): Float = rightEdge + gap
 
+// El tag FVG/OB vive en el tope de SU rectangulo: sin clamp vertical y sin apilado.
+// null = no cabe completo en el panel visible, asi que no se dibuja (la caja si).
+internal fun smcTagTop(
+    topY: Float,
+    botY: Float,
+    tagH: Float,
+    contentTop: Float,
+    contentBottom: Float
+): Float? {
+    val ly = min(topY, botY) + 2f
+    return ly.takeIf { it >= contentTop && it + tagH <= contentBottom }
+}
+
 internal fun PriceCombinedChart.drawSmcBackground(
     canvas: Canvas,
     candles: List<CandleData>,
@@ -125,8 +138,26 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 canvas.drawRect(yTagRect, smcConfluencePaint)
             }
         }
-        // pool reutilizable de chips ya colocados: evita instanciar RectF en cada frame
-        var placedCount = 0
+        // FVG de TF superior: misma banda y misma capa que el OB (debajo de las cajas).
+        // Antes se pintaba DESPUES de las cajas y se veian dos rectangulos por grupo.
+        if (smcPrefs.smcFvg) {
+            val bandEnd = candles.size - 1
+            smc.confluence.forEach { band ->
+                pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
+                pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
+                pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
+                // la banda llega al borde vivo, no al endIdx congelado al detectarla
+                pt[0] = bandEnd.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                if (endX < contentLeft || startX > contentRight) return@forEach
+                yTagRect.set(
+                    startX.coerceIn(contentLeft, contentRight),
+                    min(topY, botY),
+                    smcZoneRightEdge(endX, halfBar).coerceIn(contentLeft, contentRight),
+                    max(topY, botY)
+                )
+                canvas.drawRect(yTagRect, smcConfluencePaint)
+            }
+        }
         fun drawBoxTag(
             line1: String,
             line2: String,
@@ -150,26 +181,10 @@ internal fun PriceCombinedChart.drawSmcForeground(
             // el ancla ya viene con el aire puesto (smcTagAnchor): no se suma nada aca
             val lx = anchorRight.coerceIn(contentLeft, maxRight)
             if (lx + tw > contentRight) return
-            var ly = (min(topY, botY) + 2f)
-                .coerceIn(contentTop, (contentBottom - th).coerceAtLeast(contentTop))
-            while (true) {
-                var hit = false
-                for (i in 0 until placedCount) {
-                    if (smcPlacedTagsPool[i].intersects(lx, ly, lx + tw, ly + th + 2f)) {
-                        hit = true
-                        break
-                    }
-                }
-                if (!hit) break
-                ly += th + 2f
-            }
-            if (ly + th > contentBottom) return
-            if (placedCount < smcPlacedTagsPool.size) {
-                smcPlacedTagsPool[placedCount].set(lx, ly, lx + tw, ly + th)
-            } else {
-                smcPlacedTagsPool.add(RectF(lx, ly, lx + tw, ly + th))
-            }
-            placedCount++
+            // El tag vive en el tope de SU rectangulo. Clamparlo al panel y apilarlo con
+            // los demas lo despegaba de la zona al hacer pan vertical; si no cabe
+            // completo, no se dibuja (la caja si sigue).
+            val ly = smcTagTop(topY, botY, th, contentTop, contentBottom) ?: return
             yTagRect.set(lx, ly, lx + tw, ly + th)
             canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
             if (twoLines) {
@@ -273,22 +288,17 @@ internal fun PriceCombinedChart.drawSmcForeground(
                 )
             }
         }
-        // bandas de confluencia FVG: mismo chip y misma regla de posicionamiento unificada
+        // un chip por banda de confluencia FVG: la banda ya se dibujo debajo de la caja,
+        // y el tag se ancla al borde VIVO, no al endIdx congelado al detectarla
         if (smcPrefs.smcFvg) {
             val ownTf = stateRef.value.selectedInterval
+            val bandEnd = candles.size - 1
             smc.confluence.forEach { band ->
                 pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
                 pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
                 pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
-                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                pt[0] = bandEnd.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
                 if (endX < contentLeft || startX > contentRight) return@forEach
-                yTagRect.set(
-                    startX.coerceIn(contentLeft, contentRight),
-                    min(topY, botY),
-                    smcZoneRightEdge(endX, halfBar).coerceIn(contentLeft, contentRight),
-                    max(topY, botY)
-                )
-                canvas.drawRect(yTagRect, smcConfluencePaint)
                 val extraTfs = buildString {
                     sortTfsForTag(band.tfs).forEach { append("+").append(it) }
                     if (band.hasOb) append(" +OB")
