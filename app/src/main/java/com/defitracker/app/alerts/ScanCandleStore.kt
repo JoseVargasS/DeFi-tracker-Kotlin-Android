@@ -52,11 +52,6 @@ class ScanCandleStore(
                 Entrada(velas.takeLast(maxVelas), ahora())
         }
     }
-
-    // Solo para las pruebas: el servicio crea su propia instancia.
-    fun limpiar() {
-        synchronized(cache) { cache.clear() }
-    }
 }
 
 // Reglas puras del merge y de cuando recargar: sin Android, testeables en JVM.

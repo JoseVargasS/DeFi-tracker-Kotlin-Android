@@ -338,12 +338,6 @@ class TradeSession @Inject constructor(
         return "El archivo no es un config.json ni un operaciones.json."
     }
 
-    // Historial y saldos del catalogo tras un import.
-    fun reloadCards() {
-        cards.value = configStore.read().cards
-        publishCards()
-    }
-
     // ------------------------------------------------- M4: reverse y lote
     fun reverse(position: TradePosition) {
         controller.reverse(position, state.dryRun.value)
