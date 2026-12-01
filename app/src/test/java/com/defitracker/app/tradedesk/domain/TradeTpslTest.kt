@@ -96,26 +96,55 @@ class TradeTpslTest {
     // --------------------------------------------------------- break_even_price
     @Test
     fun `el break-even long redondea hacia afuera y cubre entrada mas fee`() {
-        // ideal = (100 + 1/10) / (1 - 1/1000) = 100.2002002 -> techo 100.21
+        // ideal = (100 + 1/10) / (1 - 1/1000) = 100.2002, +5 pb = 100.2503 -> techo 100.26
         val be = TradeTpsl.breakEvenPrice(
             posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 2),
             long = true
         )!!
 
-        assertEquals(100.21, be.price, 1e-9)
-        assertEquals(2.1, be.covers, 1e-9)
+        assertEquals(100.26, be.price, 1e-9)
+        assertEquals(2.6, be.covers, 1e-9)
     }
 
     @Test
     fun `el break-even short redondea hacia abajo`() {
-        // ideal = (100 - 0.1) / 1.001 = 99.8001998 -> suelo 99.80
+        // ideal = (100 - 0.1) / 1.001 = 99.8002, -5 pb = 99.7503 -> suelo 99.75
         val be = TradeTpsl.breakEvenPrice(
             posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 2),
             long = false
         )!!
 
-        assertEquals(99.80, be.price, 1e-9)
-        assertEquals(2.0, be.covers, 1e-9)
+        assertEquals(99.75, be.price, 1e-9)
+        assertEquals(2.5, be.covers, 1e-9)
+    }
+
+    @Test
+    fun `el colchon del break-even se suma al precio y no al reves`() {
+        val long = TradeTpsl.breakEvenPrice(posicion(qty = 10.0, priceScale = 2), long = true)!!
+        val short = TradeTpsl.breakEvenPrice(posicion(qty = 10.0, priceScale = 2), long = false)!!
+
+        // sin comision el ideal es la entrada: el colchon va del lado de la salida
+        assertEquals(100.05, long.price, 0.01)
+        assertTrue(long.price >= 100.05)
+        assertEquals(99.95, short.price, 0.01)
+        assertTrue(short.price <= 99.95)
+        assertTrue(TradeTpsl.BE_SLIPPAGE_PCT > 0.0)
+    }
+
+    @Test
+    fun `el break-even con priceScale 0 y 4 sigue redondeando hacia afuera`() {
+        val entero = TradeTpsl.breakEvenPrice(
+            posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 0),
+            long = true
+        )!!
+        assertEquals(101.0, entero.price, 1e-9)
+
+        val fino = TradeTpsl.breakEvenPrice(
+            posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 4),
+            long = false
+        )!!
+        assertEquals(99.7502, fino.price, 1e-9)
+        assertEquals(10.0 * (100.0 - fino.price), fino.covers, 1e-9)
     }
 
     @Test

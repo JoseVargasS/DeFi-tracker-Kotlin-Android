@@ -94,10 +94,16 @@ object TradeTpsl {
         return plan.takeIf { it.warnings.isEmpty() }
     }
 
+    // Colchon extra sobre el break-even teorico: el SL de BE se ejecuta a
+    // mercado, asi que el precio real de salida se corre un poco. 5 pb cubren
+    // el deslizamiento tipico sin dejar una ganancia visible. (V) mexc.py
+    const val BE_SLIPPAGE_PCT = 0.0005
+
     // SL que deja la operacion en cero: entrada + comision pagada + funding.
     // La comision de salida se estima con la tasa efectiva que ya se cobro al
     // abrir, aplicada al nocional del break-even (mismo tamaño, casi mismo
-    // precio). Se redondea HACIA AFUERA del precio para que el tick nunca deje
+    // precio). Al ideal se le suma `BE_SLIPPAGE_PCT` del lado de la salida y se
+    // redondea HACIA AFUERA del precio: el tick y el deslizamiento nunca dejan
     // perdida. (V) mexc.py: break_even_price
     fun breakEvenPrice(position: TradePosition, long: Boolean): BreakEven? {
         val entry = position.entryPrice
@@ -109,11 +115,11 @@ object TradeTpsl {
         val tasa = comision / (coins * entry)
         val paso = 10.0.pow(position.priceScale.coerceAtLeast(0))
         val result = if (long) {
-            val ideal = (entry + coste / coins) / (1 - tasa)
+            val ideal = (entry + coste / coins) / (1 - tasa) * (1 + BE_SLIPPAGE_PCT)
             val be = ceil(ideal * paso) / paso
             BreakEven(be, coins * (be - entry))
         } else {
-            val ideal = (entry - coste / coins) / (1 + tasa)
+            val ideal = (entry - coste / coins) / (1 + tasa) * (1 - BE_SLIPPAGE_PCT)
             val be = floor(ideal * paso) / paso
             BreakEven(be, coins * (entry - be))
         }
