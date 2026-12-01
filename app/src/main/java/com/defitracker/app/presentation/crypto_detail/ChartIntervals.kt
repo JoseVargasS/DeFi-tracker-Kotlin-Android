@@ -140,7 +140,7 @@ internal fun List<CandleData>.withLiveCandlePrice(
     val last = withLive.lastOrNull() ?: return withLive
     // solo la vela EN CURSO: si la ultima cerro (serie con huecos, el exchange aun no publico
     // el bucket), escribirle el precio corrompe el OHLC de una vela ya cerrada
-    if (last.time != Timeframes.bucketStartMs(interval, nowMs)) return withLive
+    if (!withLive.endsAtLiveBucket(interval, nowMs)) return withLive
     val filled = last.copy(
         high = maxOf(last.high, price),
         low = minOf(last.low, price),

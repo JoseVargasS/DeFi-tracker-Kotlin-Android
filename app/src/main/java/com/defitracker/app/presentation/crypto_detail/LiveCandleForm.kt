@@ -27,6 +27,17 @@ internal fun List<CandleData>.withLiveCandle(
     return this + CandleData(bucket, last.close, last.close, last.close, last.close)
 }
 
+// La vela EN CURSO es la unica que se puede reescribir con un precio. Si la ultima
+// de la serie ya cerro (hueco, el exchange todavia no publico el bucket), escribirle
+// el precio le corrompe el close/high/low de una vela cerrada.
+internal fun List<CandleData>.endsAtLiveBucket(
+    interval: String,
+    nowMs: Long = System.currentTimeMillis()
+): Boolean {
+    val last = lastOrNull() ?: return false
+    return last.time == Timeframes.bucketStartMs(interval, nowMs)
+}
+
 // vela en curso ya formada para el primer pintado: con el bucket real del socket
 // (Bitunix) o, si no hay, con el precio que ya tenemos. Antes solo la armaba el tick
 // de 2s, asi que al entrar a un TF se veia nacer un palito plano.
@@ -38,11 +49,8 @@ internal fun List<CandleData>.withFormedLiveCandle(
 ): List<CandleData> {
     val live = withLiveCandle(interval, nowMs)
     val last = live.lastOrNull() ?: return live
-    // Solo se forma la vela EN CURSO. Si la ultima de la serie esta cerrada
-    // (serie con huecos, el exchange aun no publico el bucket o el socket viene
-    // viejo), escribirle el precio le corrompe el close/high/low de una vela ya
-    // cerrada: se devuelve la serie tal cual.
-    if (last.time != Timeframes.bucketStartMs(interval, nowMs)) return live
+    // Solo se forma la vela EN CURSO (ver endsAtLiveBucket).
+    if (!live.endsAtLiveBucket(interval, nowMs)) return live
     if (bucket != null && bucket.startMs == last.time) {
         // el open real solo se conoce si el socket alcanzo el inicio del bucket
         val open = if (bucket.firstTradeMs - bucket.startMs <= 3_000L) {
