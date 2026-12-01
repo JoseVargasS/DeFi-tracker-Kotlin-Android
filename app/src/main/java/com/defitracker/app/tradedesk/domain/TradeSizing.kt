@@ -73,13 +73,19 @@ object TradeSizing {
         long: Boolean,
         leverage: Int,
         crossed: Boolean,
-        mmr: Double = 0.005
+        mmr: Double = mmrFor(null)
     ): Double? {
         if (crossed || entry <= 0.0 || leverage < 1) return null
         val porApalancamiento = 1.0 / leverage
         val crudo = if (long) 1 - porApalancamiento + mmr else 1 + porApalancamiento - mmr
         return entry * crudo
     }
+
+    // Tasa de mantenimiento: la del contrato si el broker la publica (hoy
+    // ninguno la manda en el catalogo parseado), si no el 0,5 % generico.
+    // (V) docs/TRADE_DESK.md §3
+    fun mmrFor(contract: MarketContract?): Double =
+        contract?.maintenanceMarginRate?.takeIf { it > 0.0 } ?: 0.005
 
     // Texto decimal con los decimales del contrato (precio): "68000.00".
     fun priceText(value: Double, scale: Int): String =

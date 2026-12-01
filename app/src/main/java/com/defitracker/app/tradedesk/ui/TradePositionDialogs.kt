@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeForms
+import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeTpsl
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
 import com.defitracker.app.tradedesk.domain.model.TradePosition
@@ -103,7 +104,7 @@ fun TpslDialog(
     val slValor = TradeForms.parseNumber(sl)?.takeIf { it > 0.0 }
     val marca = position.markPrice.takeIf { it > 0.0 }
         ?: TradeTpsl.markFromPnl(position, long)
-    val be = TradeTpsl.breakEvenPrice(position, long)
+    val be = TradeTpsl.breakEvenPrice(position, long, TradeTpsl.beSlippageFor(position.exchange))
     val bePasado = be != null && marca > 0.0 && if (long) marca > be.price else marca < be.price
 
     // el aviso corto: lo que el broker rechazaria con el precio de ahora
@@ -155,6 +156,18 @@ fun TpslDialog(
         TradeField(
             "Entrada · marca",
             "${TradeFormat.price(position.entryPrice)} · ${TradeFormat.price(marca)}"
+        )
+        // liquidez estimada junto a los niveles: el broker publica la real en la
+        // tarjeta, esta es el calculo aislado con la tasa de mantenimiento generica
+        TradeField(
+            "Liq. estimada",
+            TradeSizing.liquidation(
+                entry = position.entryPrice,
+                long = long,
+                leverage = position.leverage,
+                crossed = position.marginMode == "Cruzado",
+                mmr = TradeSizing.mmrFor(null)
+            )?.let { TradeFormat.price(it) } ?: "—"
         )
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

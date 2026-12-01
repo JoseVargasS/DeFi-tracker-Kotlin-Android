@@ -25,7 +25,12 @@ data class MarketContract(
     val qtyPrecision: Int = 8,
     // BingX
     val minQty: Double = 0.0001,
-    val minNotional: Double = 0.0
+    val minNotional: Double = 0.0,
+    // Tasa de mantenimiento que publica el broker para el par. Hoy NINGUNO de
+    // los tres la manda en el catalogo que ya parseamos, asi que queda null y la
+    // liquidacion estimada cae al 0,5 % generico (TradeSizing.mmrFor). Cuando se
+    // confirme el nombre real del campo se rellena aca y en el parseo.
+    val maintenanceMarginRate: Double? = null
 ) {
     // nombre como lo muestra MEXC: XAU_USDT -> GOLD(XAU)USDT
     val displayName: String

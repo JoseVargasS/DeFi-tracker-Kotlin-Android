@@ -76,6 +76,30 @@ class TradeSizingTest {
 
     // ---------------------------------------------------------- liquidacion
     @Test
+    fun `mmrFor usa la del contrato y cae a 0,005 cuando no viene`() {
+        val sin = MarketContract("BTCUSDT", "BTC", "USDT")
+        val con = MarketContract("BTCUSDT", "BTC", "USDT", maintenanceMarginRate = 0.01)
+        assertEquals(0.005, TradeSizing.mmrFor(null), 1e-12)
+        assertEquals(0.005, TradeSizing.mmrFor(sin), 1e-12)
+        assertEquals(0.01, TradeSizing.mmrFor(con), 1e-12)
+        // una tasa negativa o cero no tiene sentido: se ignora
+        val rota = MarketContract("BTCUSDT", "BTC", "USDT", maintenanceMarginRate = 0.0)
+        assertEquals(0.005, TradeSizing.mmrFor(rota), 1e-12)
+    }
+
+    @Test
+    fun `mas mantenimiento acerca la liquidacion a la entrada`() {
+        val largo = TradeSizing.liquidation(100.0, long = true, leverage = 10, crossed = false, mmr = 0.005)!!
+        val largoCaro = TradeSizing.liquidation(100.0, long = true, leverage = 10, crossed = false, mmr = 0.02)!!
+        // en long la liquidacion sube hacia la entrada
+        assertTrue(largoCaro > largo)
+        val corto = TradeSizing.liquidation(100.0, long = false, leverage = 10, crossed = false, mmr = 0.005)!!
+        val cortoCaro = TradeSizing.liquidation(100.0, long = false, leverage = 10, crossed = false, mmr = 0.02)!!
+        // en short baja hacia la entrada
+        assertTrue(cortoCaro < corto)
+    }
+
+    @Test
     fun `la liquidacion aislada baja en long y sube en short`() {
         // 100 a 10x: 100 * (1 - 1/10 + 0,005) = 90,5
         assertEquals(90.5, TradeSizing.liquidation(100.0, long = true, leverage = 10, crossed = false)!!, 1e-9)

@@ -40,6 +40,7 @@ import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeDates
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeForms
+import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.model.OperationRow
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
 import com.defitracker.app.tradedesk.domain.model.TradePosition
@@ -346,6 +347,19 @@ private fun PositionRow(
                 label = "Liquidación",
                 value = if (posicion.liqPrice > 0.0) TradeFormat.price(posicion.liqPrice) else "—",
                 valueColor = AppGold
+            )
+            // estimacion propia, al lado de la que publica el broker: en cruzado
+            // no se puede calcular (depende del saldo) y queda en "—"
+            TradeField(
+                label = "Liq. estimada",
+                value = TradeSizing.liquidation(
+                    entry = posicion.entryPrice,
+                    long = lado == "LONG",
+                    leverage = posicion.leverage,
+                    crossed = posicion.marginMode == "Cruzado",
+                    mmr = TradeSizing.mmrFor(null)
+                )?.let { TradeFormat.price(it) } ?: "—",
+                valueColor = TextGray
             )
             TradeField(
                 label = "PnL",
