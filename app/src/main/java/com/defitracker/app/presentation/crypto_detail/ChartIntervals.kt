@@ -127,15 +127,20 @@ internal fun yFitRange(candles: List<CandleData>, count: Int): Pair<Float, Float
 
 // Bitunix no publica la vela en curso: el chart la sintetiza plana y la llena con el precio del
 // socket. El escaner la sintetiza con el precio REST para que el resultado sea el mismo.
-// En las fuentes que ya la traen (Binance, MEXC, BingX) esto es no-op.
+// Si la ultima vela de la serie YA es el bucket en curso (Binance, MEXC y BingX lo publican),
+// el precio de todas formas le crece la mecha y fija el close: antes el guard de tamano la
+// dejaba intacta y la vela viva avanzaba solo de close.
 internal fun List<CandleData>.withLiveCandlePrice(
     interval: String,
     price: Double,
     nowMs: Long = System.currentTimeMillis()
 ): List<CandleData> {
     val withLive = withLiveCandle(interval, nowMs)
-    if (price <= 0.0 || withLive.size <= size) return withLive
-    val last = withLive.last()
+    if (price <= 0.0) return withLive
+    val last = withLive.lastOrNull() ?: return withLive
+    // solo la vela EN CURSO: si la ultima cerro (serie con huecos, el exchange aun no publico
+    // el bucket), escribirle el precio corrompe el OHLC de una vela ya cerrada
+    if (last.time != Timeframes.bucketStartMs(interval, nowMs)) return withLive
     val filled = last.copy(
         high = maxOf(last.high, price),
         low = minOf(last.low, price),

@@ -4,7 +4,6 @@ import com.defitracker.app.core.Brokers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val DAY_MS = 86_400_000L
@@ -79,14 +78,41 @@ class ChartIntervalsTest {
     }
 
     @Test
-    fun `si la vela en curso ya viene publicada no se toca`() {
+    fun `si la vela en curso ya viene publicada el precio le crece la mecha`() {
+        // Binance/MEXC/BingX ya publican el bucket abierto: el precio le crece high/low y
+        // fija el close; antes el guard de tamano la dejaba intacta y la vela viva avanzaba
+        // solo de close
         val candles = (0 until 3).map {
             CandleData(time = BASE + it * FIVE_MIN_MS, open = 10.0, high = 10.0, low = 10.0, close = 10.0)
         }
         val now = candles.last().time + 60_000L
+        val alta = candles.withLiveCandlePrice("5m", price = 12.0, nowMs = now)
+        assertEquals(3, alta.size)
+        assertEquals(12.0, alta.last().close, 1e-9)
+        assertEquals(12.0, alta.last().high, 1e-9)
+        assertEquals(10.0, alta.last().low, 1e-9)
+
+        val baja = candles.withLiveCandlePrice("5m", price = 9.0, nowMs = now)
+        assertEquals(3, baja.size)
+        assertEquals(9.0, baja.last().close, 1e-9)
+        assertEquals(10.0, baja.last().high, 1e-9)
+        assertEquals(9.0, baja.last().low, 1e-9)
+    }
+
+    @Test
+    fun `si la ultima vela cerro no se le escribe el precio`() {
+        // hueco entre la penultima y la ultima: el bucket en curso la deja atras, y
+        // escribirle el precio corromperia una vela ya cerrada
+        val candles = listOf(
+            CandleData(time = BASE, open = 10.0, high = 10.0, low = 10.0, close = 10.0),
+            CandleData(time = BASE + FIVE_MIN_MS, open = 10.0, high = 10.0, low = 10.0, close = 10.0),
+            CandleData(time = BASE + 3 * FIVE_MIN_MS, open = 10.0, high = 10.0, low = 10.0, close = 10.0)
+        )
+        val now = BASE + FIVE_MIN_MS + 60_000L
         val withLive = candles.withLiveCandlePrice("5m", price = 12.0, nowMs = now)
         assertEquals(3, withLive.size)
-        assertTrue(withLive.last().close == 10.0)
+        assertEquals(10.0, withLive.last().close, 1e-9)
+        assertEquals(10.0, withLive.last().high, 1e-9)
     }
 
     @Test

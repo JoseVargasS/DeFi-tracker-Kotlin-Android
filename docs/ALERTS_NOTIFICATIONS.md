@@ -27,7 +27,9 @@ Rules that keep the result identical across brokers:
   and both the chart and the scanner call them. Do not re-map the timeframe in the scanner.
 - **Same live candle.** Binance, MEXC and BingX publish the in-progress candle; Bitunix does
   not, so the scanner synthesizes it and fills it with the REST price
-  (`withLiveCandlePrice`), the same way the chart fills it with the socket price.
+  (`withLiveCandlePrice`), the same way the chart fills it with the socket price. The helper
+  writes only into the bucket in progress (`Timeframes.bucketStartMs`): a candle that already
+  closed gets its wick grown, never rewritten, and a stale last candle is left alone.
 - **Only the tail is fetched after the first pass.** `alerts/ScanCandleStore` keeps the last
   window (1000 candles) per `(source, symbol, interval)`: the first pass loads the full
   history and every later pass asks `getLatestKlines(sinceTimeMs = last stored candle)` and
