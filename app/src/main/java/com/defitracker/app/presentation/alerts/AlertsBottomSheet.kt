@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.defitracker.app.R
 import com.defitracker.app.alerts.DivMonitorPrefs
+import com.defitracker.app.alerts.alertKindLabel
 import com.defitracker.app.data.local.DivAlertEntity
 import com.defitracker.app.presentation.components.PillGrid
 import com.defitracker.app.presentation.components.PillOption
@@ -386,21 +387,8 @@ private fun BrokerChip(source: String) {
     )
 }
 
-private fun DivAlertEntity.kindLabel(): String = when (kind) {
-    "REG_BULL" -> "Alcista regular"
-    "HID_BULL" -> "Alcista oculta"
-    "REG_BEAR" -> "Bajista regular"
-    "HID_BEAR" -> "Bajista oculta"
-    "CONF_BULL" -> "🔥 Doble confirmación alcista"
-    "CONF_BEAR" -> "🔥 Doble confirmación bajista"
-    "MA_REJECT_BULL" -> "Mechazo en media alcista"
-    "MA_REJECT_BEAR" -> "Mechazo en media bajista"
-    "FVG_TAP_BULL" -> "Toque en FVG alcista"
-    "FVG_TAP_BEAR" -> "Toque en FVG bajista"
-    "SWEEP_BULL" -> "Barrido + reclaim alcista"
-    "SWEEP_BEAR" -> "Barrido + reclaim bajista"
-    else -> kind
-}
+// mismo mapa que usa la notificación: antes cada uno tenía el suyo
+private fun DivAlertEntity.kindLabel(): String = alertKindLabel(kind)
 
 private fun formatTime(ms: Long): String {
     return try {

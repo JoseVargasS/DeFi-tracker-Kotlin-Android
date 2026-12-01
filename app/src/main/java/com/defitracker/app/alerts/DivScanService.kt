@@ -302,19 +302,19 @@ class DivScanService : Service() {
                     status = "PRE"
                 )
             )
-            notifier.notifyDivergence(symbol, source, interval, last.bullish, kindLabelEs(last.kind.name), baseId.hashCode(), tag, pre = true)
+            notifier.notifyDivergence(symbol, source, interval, last.bullish, alertKindLabel(last.kind.name), baseId.hashCode(), tag, pre = true)
             return
         }
         val existing = divAlertDao.getById(baseId)
         if (existing != null) {
             if (existing.status == "CONFIRMED") return
             divAlertDao.upgradeToConfirmed(existing.id, message, candleTime, System.currentTimeMillis())
-            notifier.notifyDivergence(symbol, source, interval, last.bullish, kindLabelEs(last.kind.name), existing.id.hashCode(), tag)
+            notifier.notifyDivergence(symbol, source, interval, last.bullish, alertKindLabel(last.kind.name), existing.id.hashCode(), tag)
             return
         }
         findNearby(symbol, source, interval, last.kind.name, candleTime, "PRE")?.let { match ->
             divAlertDao.upgradeToConfirmed(match.id, message, candleTime, System.currentTimeMillis())
-            notifier.notifyDivergence(symbol, source, interval, last.bullish, kindLabelEs(last.kind.name), match.id.hashCode(), tag)
+            notifier.notifyDivergence(symbol, source, interval, last.bullish, alertKindLabel(last.kind.name), match.id.hashCode(), tag)
             return
         }
         divAlertDao.insert(
@@ -330,7 +330,7 @@ class DivScanService : Service() {
                 status = "CONFIRMED"
             )
         )
-        notifier.notifyDivergence(symbol, source, interval, last.bullish, kindLabelEs(last.kind.name), baseId.hashCode(), tag)
+        notifier.notifyDivergence(symbol, source, interval, last.bullish, alertKindLabel(last.kind.name), baseId.hashCode(), tag)
     }
 
     // doble confirmacion: misma direccion fresca en 2+ TFs
@@ -454,14 +454,6 @@ class DivScanService : Service() {
         if (step <= 0L) return null
         val span = 2 * step
         return divAlertDao.findNearby(symbol, source, interval, kind, candleTime - span, candleTime + span, status)
-    }
-
-    private fun kindLabelEs(kind: String): String = when (kind) {
-        "REG_BULL" -> "Alcista regular"
-        "HID_BULL" -> "Alcista oculta"
-        "REG_BEAR" -> "Bajista regular"
-        "HID_BEAR" -> "Bajista oculta"
-        else -> kind
     }
 
     companion object {
