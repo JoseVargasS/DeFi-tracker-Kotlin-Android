@@ -286,14 +286,19 @@ correct the live candle's O/H/L without bringing a new bucket, and that is exact
 that used to leave the 1h/4h wick stale. `mergeTail` (`TailMerge.kt`) is the pure contract
 (`TailMergeTest`).
 
-**A foreign series is never merged.** During a timeframe switch the state can still hold the
-previous interval's candles (`selectedInterval` changes first, the network answers later).
-`mergeByTime` keeps any candle whose time is not in the fresh tail, so a 15m list merged into
-a 1h tail left 15m candles inside the series and the live candle misplaced: flat, without a
-wick, until something realigned it. `mergeTail` detects the foreign series (the step between
-its two last candles divides the timeframe duration exactly and is smaller than it) and
-merges from the fresh tail only. A mere gap (step larger than the duration) is **not** a
-foreign series and keeps its history.
+**Candles travel with their interval.** During a timeframe switch `selectedInterval` changes
+the moment you tap, but `state.candles` still belong to the previous interval until the
+network answers. `CryptoDetailState.candlesInterval` (`CryptoDetailModels.kt`) is the
+interval those candles belong to, and it is written **in the same `copy()`** as the candles —
+`withComputation(comp, interval)` is the only function that writes them, so there is exactly
+one place to keep the invariant. `syncTail` reads it and bails out when
+`candlesInterval != selectedInterval`: no tail of the new interval is ever merged over
+candles of the old one, and the tick records the interval of the candles it writes (not the
+UI selection) so a warm snapshot can't be stored under the wrong timeframe key
+(`CryptoDetailStateTest`). The first attempt at this was a spacing heuristic inside
+`mergeTail` ("the step between the last two candles divides the timeframe"): it only saw
+finer cadences, needed two candles, misfired on legitimate gaps, and left the same hole in
+the other two "merge by time" paths. A state that says what it holds cannot.
 
 **Live-candle repair cadence.** `syncTail` also runs every `LIVE_REPAIR_MS = 30_000L`
 while the current bucket is open (`startUpdates`), with the uncached `getLatestKlines`

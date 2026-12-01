@@ -41,7 +41,13 @@ data class CryptoDetailState(
     val prependedCount: Int = 0,
     val prependSeq: Int = 0,
     // ya no hay velas mas atras: el chart marca la primera
-    val historyExhausted: Boolean = false
+    val historyExhausted: Boolean = false,
+    // intervalo al que pertenecen estas `candles`. Viaja con ellas: al cambiar de TF
+    // selectedInterval avanza al toque pero las velas siguen siendo las del TF anterior
+    // hasta que contesta la red. Sin este campo esa ventana era indistinguible de un
+    // estado valido, y mezclar la cola del TF nuevo sobre velas viejas dejaba velas
+    // de otro intervalo dentro de la serie.
+    val candlesInterval: String = ""
 )
 
 data class CandleData(
@@ -53,4 +59,28 @@ data class CandleData(
     val volume: Double = 0.0,
     // taker buy base volume (indice 9 de klines Binance), sell = volume - buy
     val takerBuyVol: Double = 0.0
-)
+)
+
+// El mismo volcado de computo en tick, full load y tail: un solo lugar pa' los 15
+// campos y pa' la invariante. `interval` es el intervalo al que pertenecen estas
+// velas: sin el, un estado podia quedar con las velas de un TF y el intervalo de otro.
+internal fun CryptoDetailState.withComputation(
+    c: ChartComputation,
+    interval: String
+) = copy(
+    candles = c.candles,
+    bbUpper = c.bbUpper,
+    bbMiddle = c.bbMiddle,
+    bbLower = c.bbLower,
+    stochK = c.stochK,
+    stochD = c.stochD,
+    maLines = c.maLines,
+    rsi = c.rsi,
+    rsiMa = c.rsiMa,
+    macdDif = c.macdDif,
+    macdDea = c.macdDea,
+    macdHist = c.macdHist,
+    smc = c.smc,
+    rsiDiv = c.rsiDiv,
+    candlesInterval = interval
+)

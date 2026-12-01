@@ -606,7 +606,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             overlaySmcConfluence(c.smc)?.let { c.copy(smc = it) } ?: c
         }
         if (_state.value.selectedInterval != interval || _state.value.candles.size != current.candles.size) return
-        _state.value = _state.value.withComputation(comp)
+        _state.value = _state.value.withComputation(comp, interval)
         rememberChartSnapshot(interval, comp, _state.value)
     }
 
@@ -641,7 +641,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     overlaySmcConfluence(c.smc)?.let { c.copy(smc = it) } ?: c
                 }
                 if (_state.value.selectedInterval == interval && _state.value.candles.size == current.candles.size) {
-                    _state.value = _state.value.withComputation(comp)
+                    _state.value = _state.value.withComputation(comp, interval)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1137,6 +1137,11 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     if (currentPrice > 0.0) {
                         val tickInterval = _state.value.selectedInterval
                         val tickCandles = _state.value.candles
+                        // el intervalo de las velas que este tick escribe. Con un snapshot
+                        // caliente isLoading queda en false y el tick sigue corriendo mientras
+                        // selectedInterval ya avanzo: anotar el de la UI guardaba velas viejas
+                        // bajo la clave del TF nuevo (y ese snapshot las "restauraba" despues).
+                        val tickCandlesInterval = _state.value.candlesInterval
                         // la versión va pegada al snapshot: si la cola entra mientras
                         // este tick calcula, no se guarda un SMC viejo con clave nueva
                         val tickClosedVersion = closedCandleVersion
@@ -1248,8 +1253,9 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                                 isPositive = quote.isPositive
                             )
                         } else detail
-                        _state.value = _state.value.withComputation(chartData).copy(detail = liveDetail)
-                        rememberChartSnapshot(tickInterval, chartData, _state.value)
+                        _state.value = _state.value.withComputation(chartData, tickCandlesInterval)
+                            .copy(detail = liveDetail)
+                        rememberChartSnapshot(tickCandlesInterval, chartData, _state.value)
                         refreshAnalysis()
                         // taker en vivo: la barra crece local, la red solo corrige la
                         // proporcion; cadencia por TF (2s en 1m/5m hasta 60s en semanales)
@@ -1361,7 +1367,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     cachedSnapshot.indicatorState?.let { tailState ->
                         indicatorTail.store(IndicatorTailSeed(warmKey, snapshot, tailState))
                     }
-                    _state.value = state.value.withComputation(snapshot).copy(
+                    _state.value = state.value.withComputation(snapshot, normalizedInterval).copy(
                         selectedInterval = normalizedInterval,
                         isLoading = false,
                         historyExhausted = cachedSnapshot.historyExhausted,
@@ -1444,7 +1450,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                         }
                         if (gen == chartGen && _state.value.selectedInterval == normalizedInterval) {
                             val quickSmc = withContext(Dispatchers.Default) { overlaySmcConfluence(quick.smc) }
-                            _state.value = state.value.withComputation(quick.copy(smc = quickSmc ?: quick.smc))
+                            _state.value = state.value.withComputation(quick.copy(smc = quickSmc ?: quick.smc), normalizedInterval)
                                 .copy(isLoading = false)
                         }
                     }
@@ -1539,7 +1545,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     takerSeriesFor(chartData.candles, takerCache)
                 } else null
                 val deltaNow = takerNow?.let { calculateVolDelta(it.first, it.second) }
-                _state.value = state.value.withComputation(chartData).copy(
+                _state.value = state.value.withComputation(chartData, normalizedInterval).copy(
                     smc = smcReal ?: chartData.smc,
                     isLoading = false,
                     takerBuy = takerNow?.first ?: _state.value.takerBuy,
@@ -1671,7 +1677,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 val series = takerSeries(candles)
                 val buy = series?.first ?: emptyList()
                 val sell = series?.second ?: emptyList()
-                _state.value = _state.value.withComputation(chartData).copy(
+                _state.value = _state.value.withComputation(chartData, interval).copy(
                     takerBuy = buy,
                     takerSell = sell,
                     volDelta = calculateVolDelta(buy, sell),
@@ -1700,6 +1706,11 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             loadChartData(interval, force = true)
             return
         }
+        // Cambio de TF en curso: selectedInterval ya avanzo pero las velas de memoria
+        // todavia son las del intervalo anterior. Mezclar la cola nueva sobre ellas
+        // era lo que dejaba velas de otro TF dentro de la serie; la cola espera a que
+        // llegue la carga (carga que fija candlesInterval junto con las velas).
+        if (first.candlesInterval != interval) return
         // extras de TF superior: solo se piden cuando su bucket cerro (nunca por tick)
         refreshExtraTfIfBucketsRolled()
         if (_state.value.selectedInterval != interval) return
@@ -1760,30 +1771,12 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
             val smcReal = overlaySmcConfluence(comp.smc)
             if (smcReal != null) comp.copy(smc = smcReal) else comp
         }
-        _state.value = _state.value.withComputation(chartData)
+        _state.value = _state.value.withComputation(chartData, interval)
         rememberChartSnapshot(interval, chartData, _state.value)
         refreshAnalysis()
         // vela recien cerrada: se corrige la proporcion real del taker una sola vez
         if (withTaker) syncTaker(10)
     }
-
-    // el mismo volcado de computo en tick, full load y tail: un solo lugar pa' los 15 campos
-    private fun CryptoDetailState.withComputation(c: ChartComputation) = copy(
-        candles = c.candles,
-        bbUpper = c.bbUpper,
-        bbMiddle = c.bbMiddle,
-        bbLower = c.bbLower,
-        stochK = c.stochK,
-        stochD = c.stochD,
-        maLines = c.maLines,
-        rsi = c.rsi,
-        rsiMa = c.rsiMa,
-        macdDif = c.macdDif,
-        macdDea = c.macdDea,
-        macdHist = c.macdHist,
-        smc = c.smc,
-        rsiDiv = c.rsiDiv
-    )
 
     private fun List<CandleData>.toChartComputation(
         interval: String = "",
