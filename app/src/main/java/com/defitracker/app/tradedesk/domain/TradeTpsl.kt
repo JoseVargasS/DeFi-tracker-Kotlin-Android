@@ -1,5 +1,6 @@
 package com.defitracker.app.tradedesk.domain
 
+import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 import java.util.Locale
 import kotlin.math.abs
@@ -102,10 +103,14 @@ object TradeTpsl {
     // SL que deja la operacion en cero: entrada + comision pagada + funding.
     // La comision de salida se estima con la tasa efectiva que ya se cobro al
     // abrir, aplicada al nocional del break-even (mismo tamaño, casi mismo
-    // precio). Al ideal se le suma `BE_SLIPPAGE_PCT` del lado de la salida y se
+    // precio). Al ideal se le suma `slippagePct` del lado de la salida y se
     // redondea HACIA AFUERA del precio: el tick y el deslizamiento nunca dejan
     // perdida. (V) mexc.py: break_even_price
-    fun breakEvenPrice(position: TradePosition, long: Boolean): BreakEven? {
+    fun breakEvenPrice(
+        position: TradePosition,
+        long: Boolean,
+        slippagePct: Double = BE_SLIPPAGE_PCT
+    ): BreakEven? {
         val entry = position.entryPrice
         val coins = position.qty * position.contractSize
         if (entry <= 0.0 || coins <= 0.0) return null
@@ -115,15 +120,25 @@ object TradeTpsl {
         val tasa = comision / (coins * entry)
         val paso = 10.0.pow(position.priceScale.coerceAtLeast(0))
         val result = if (long) {
-            val ideal = (entry + coste / coins) / (1 - tasa) * (1 + BE_SLIPPAGE_PCT)
+            val ideal = (entry + coste / coins) / (1 - tasa) * (1 + slippagePct)
             val be = ceil(ideal * paso) / paso
             BreakEven(be, coins * (be - entry))
         } else {
-            val ideal = (entry - coste / coins) / (1 + tasa) * (1 - BE_SLIPPAGE_PCT)
+            val ideal = (entry - coste / coins) / (1 + tasa) * (1 - slippagePct)
             val be = floor(ideal * paso) / paso
             BreakEven(be, coins * (entry - be))
         }
         return result.takeIf { it.price.isFinite() && it.price > 0.0 }
+    }
+
+    // Colchon anti-deslizamiento del break-even por broker. MEXC tiene el
+    // deslizamiento mas contenido; Bitunix y BingX son mas anchos en alts, por
+    // eso se les sube. `BE_SLIPPAGE_PCT` es el piso para cualquier broker nuevo.
+    fun beSlippageFor(broker: String): Double = when (broker) {
+        TradeBrokers.MEXC -> 0.0005
+        TradeBrokers.BITUNIX -> 0.0008
+        TradeBrokers.BINGX -> 0.0008
+        else -> BE_SLIPPAGE_PCT
     }
 
     // Precio de marca derivado del PnL: MEXC no lo manda en `open_positions`.

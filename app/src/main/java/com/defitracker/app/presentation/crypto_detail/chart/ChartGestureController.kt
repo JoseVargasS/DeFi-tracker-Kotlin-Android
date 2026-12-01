@@ -105,7 +105,11 @@ internal class ChartGestureController(
             val hit = brokerChipHit!!
             if (event.actionMasked == MotionEvent.ACTION_UP && hit.rect.contains(event.x, event.y)) {
                 if (hit.kind == "BE") {
-                    TradeTpsl.breakEvenPrice(hit.position, hit.position.side == "LONG")?.let {
+                    TradeTpsl.breakEvenPrice(
+                        hit.position,
+                        hit.position.side == "LONG",
+                        TradeTpsl.beSlippageFor(hit.position.exchange)
+                    )?.let {
                         onBrokerLevelCommit?.invoke(hit.position, "BE", it.price)
                     }
                 } else {

@@ -73,7 +73,7 @@ class TradeTpslController(
     // Poner el SL donde la operacion queda en cero (cubre entrada, salida y funding).
     fun breakEven(position: TradePosition) {
         val long = position.side == "LONG"
-        val be = TradeTpsl.breakEvenPrice(position, long)
+        val be = TradeTpsl.breakEvenPrice(position, long, TradeTpsl.beSlippageFor(position.exchange))
         if (be == null) {
             error("No se pudo calcular el break-even de ${position.symbol}.")
             return
@@ -103,7 +103,7 @@ class TradeTpslController(
             val fallos = mutableListOf<String>()
             for (posicion in positions) {
                 val long = posicion.side == "LONG"
-                val be = TradeTpsl.breakEvenPrice(posicion, long)
+                val be = TradeTpsl.breakEvenPrice(posicion, long, TradeTpsl.beSlippageFor(posicion.exchange))
                 if (be == null) {
                     fallos += "${posicion.symbol}: no se pudo calcular el BE"
                     continue

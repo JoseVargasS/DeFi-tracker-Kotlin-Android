@@ -76,7 +76,11 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
                     chipsRight - index * (chipW + gap),
                     chipsTop + chipH
                 )
-                val enabled = text != "BE" || TradeTpsl.breakEvenPrice(position, position.side == "LONG") != null
+                val enabled = text != "BE" || TradeTpsl.breakEvenPrice(
+                    position,
+                    position.side == "LONG",
+                    TradeTpsl.beSlippageFor(position.exchange)
+                ) != null
                 brokerChipPaint.color = BROKER_CARD_INT
                 canvas.drawRoundRect(rect, 4f * density, 4f * density, brokerChipPaint)
                 brokerLabelPaint.color = if (enabled) AndroidColor.WHITE else AndroidColor.GRAY

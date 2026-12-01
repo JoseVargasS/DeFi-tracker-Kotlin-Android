@@ -1,5 +1,6 @@
 package com.defitracker.app.tradedesk.domain
 
+import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,9 +18,10 @@ class TradeTpslTest {
         funding: Double = 0.0,
         pnl: Double = 0.0,
         priceScale: Int = 2,
-        side: String = "LONG"
+        side: String = "LONG",
+        exchange: String = TradeBrokers.MEXC
     ) = TradePosition(
-        exchange = TradeBrokers.MEXC,
+        exchange = exchange,
         symbol = "BTC_USDT",
         side = side,
         qty = qty,
@@ -116,6 +118,45 @@ class TradeTpslTest {
 
         assertEquals(99.75, be.price, 1e-9)
         assertEquals(2.5, be.covers, 1e-9)
+    }
+
+    @Test
+    fun `el colchon del break-even se puede subir por broker`() {
+        val pos = posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 2, exchange = TradeBrokers.BITUNIX)
+        val base = TradeTpsl.breakEvenPrice(pos, long = true, slippagePct = TradeTpsl.BE_SLIPPAGE_PCT)!!
+        val ancho = TradeTpsl.breakEvenPrice(
+            pos,
+            long = true,
+            slippagePct = TradeTpsl.beSlippageFor(TradeBrokers.BITUNIX)
+        )!!
+
+        assertEquals(TradeTpsl.BE_SLIPPAGE_PCT, TradeTpsl.beSlippageFor(TradeBrokers.MEXC), 1e-12)
+        assertEquals(0.0008, TradeTpsl.beSlippageFor(TradeBrokers.BITUNIX), 1e-12)
+        assertEquals(0.0008, TradeTpsl.beSlippageFor(TradeBrokers.BINGX), 1e-12)
+        // un broker desconocido cae al piso
+        assertEquals(TradeTpsl.BE_SLIPPAGE_PCT, TradeTpsl.beSlippageFor("TV"), 1e-12)
+        // mas colchon en LONG aleja el BE de la entrada
+        assertTrue(ancho.price > base.price)
+        assertTrue(ancho.covers > base.covers)
+    }
+
+    @Test
+    fun `mas colchon tambien aleja el break-even del short`() {
+        val pos = posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 2, side = "SHORT")
+        val base = TradeTpsl.breakEvenPrice(pos, long = false)!!
+        val ancho = TradeTpsl.breakEvenPrice(pos, long = false, slippagePct = 0.002)!!
+
+        // en SHORT el BE baja: mas colchon lo baja mas
+        assertTrue(ancho.price < base.price)
+        assertTrue(ancho.covers > base.covers)
+    }
+
+    @Test
+    fun `sin colchon el break-even vuelve al valor de antes`() {
+        val pos = posicion(entry = 100.0, qty = 10.0, fee = 1.0, priceScale = 2)
+        val be = TradeTpsl.breakEvenPrice(pos, long = true, slippagePct = 0.0)!!
+
+        assertEquals(100.21, be.price, 0.01)
     }
 
     @Test

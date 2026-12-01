@@ -25,6 +25,8 @@ object QuickOrderForms {
     }
 
     // Un item por broker, en el orden de la lista; el indice fija ese orden.
+    // `marginModeByBroker` pisa el modo compartido para brokers concretos: cada
+    // cuenta de broker puede estar en otro modo y el lote lo cambia antes de abrir.
     fun items(
         brokers: List<String>,
         symbol: String,
@@ -32,7 +34,8 @@ object QuickOrderForms {
         leverage: String,
         margin: String,
         marginMode: String,
-        limitPrice: Double?
+        limitPrice: Double?,
+        marginModeByBroker: Map<String, String> = emptyMap()
     ): List<QuickOrderItem> {
         val out = mutableListOf<QuickOrderItem>()
         for (broker in brokers) {
@@ -43,7 +46,7 @@ object QuickOrderForms {
                 size = margin,
                 tp = "",
                 sl = "",
-                marginMode = marginMode,
+                marginMode = marginModeByBroker[broker] ?: marginMode,
                 sizeMode = "Margen",
                 limit = limitPrice
             ) ?: continue

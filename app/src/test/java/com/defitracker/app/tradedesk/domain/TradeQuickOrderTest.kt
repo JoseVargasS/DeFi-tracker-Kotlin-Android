@@ -90,6 +90,26 @@ class TradeQuickOrderTest {
         assertEquals("Cruzado", items[0].form.marginMode)
     }
 
+    @Test fun `override de modo por broker pisa al compartido`() {
+        val items = QuickOrderForms.items(
+            brokers = listOf(TradeBrokers.MEXC, TradeBrokers.BITUNIX, TradeBrokers.BINGX),
+            symbol = "BTCUSDT",
+            side = "LONG",
+            leverage = "10",
+            margin = "25",
+            marginMode = "Cruzado",
+            limitPrice = null,
+            // MEXC aislado, los otros dos se quedan con el compartido
+            marginModeByBroker = mapOf(TradeBrokers.MEXC to "Aislado")
+        )
+
+        assertEquals("Aislado", items[0].form.marginMode)
+        assertEquals(1, items[0].form.openType)
+        assertEquals("Cruzado", items[1].form.marginMode)
+        assertEquals(2, items[1].form.openType)
+        assertEquals("Cruzado", items[2].form.marginMode)
+    }
+
     @Test fun `orden rapida ignora brokers con formulario invalido`() {
         val items = QuickOrderForms.items(
             brokers = listOf(TradeBrokers.MEXC, TradeBrokers.BITUNIX),
