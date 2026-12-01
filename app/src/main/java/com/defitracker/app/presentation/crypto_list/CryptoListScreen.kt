@@ -191,8 +191,12 @@ fun CryptoListScreen(
         onRefresh = { viewModel.manualRefresh() }
     )
 
+    // Este Scaffold no dibuja topBar: el inset de la barra de estado ya lo aplico el
+    // topBar del Scaffold de MainActivity. Con el contentWindowInsets por defecto se
+    // reservaba otra vez y "My Pairs" arrancaba una altura de barra mas abajo.
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
     ) { padding ->
         LaunchedEffect(isSearchMode) {
             if (isSearchMode) {
