@@ -1,13 +1,13 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
 import android.graphics.*
+import android.graphics.Canvas
 import android.graphics.Color as GraphicsColor
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.presentation.crypto_detail.*
 import com.github.mikephil.charting.components.YAxis
 import java.util.Locale
 import kotlin.math.*
-
-import android.graphics.Canvas
-import com.defitracker.app.presentation.crypto_detail.*
 
 internal fun PriceCombinedChart.drawPriceRangeSelection(canvas: Canvas, candles: List<CandleData>) {
     val selection = rangeSelection.value ?: return

@@ -607,13 +607,13 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 
 | File | Owns |
 |---|---|
-| `Smc.kt` | swings, BOS/CHoCH, order blocks, FVG, premium/equilibrium, liquidity, confluence. |
+| `core/Smc.kt` | swings, BOS/CHoCH, order blocks, FVG, premium/equilibrium, liquidity, confluence. |
 | `RsiCalc.kt` | RSI, RSI MA, EMA series, tolerant kline parsing. |
 | `RsiDiv.kt` | regular/hidden RSI divergences, confirmed and early lookbacks. |
 | `MacdCalc.kt` | MACD(12, 26, 9) aligned to candle indices. |
 | `Signals.kt` | MA rejection, FVG tap, sweep/reclaim. |
 | `Analysis.kt` | Pulse analysis, S/R zones, multi-timeframe MA matrix, bias, score. |
-| `PriceFormat.kt` | chart / Pulse / repository / axis-price / compact-volume formatting policies. |
+| `core/PriceFormat.kt` | chart / Pulse / repository / axis-price / compact-volume formatting policies. |
 | `LivePriceFeed.kt` | the socket freshness guard for the detail's live price (pure functions). |
 | `FibDrawing.kt`, `DrawOverlay.kt`, `PositionOverlay.kt` | overlay models and their persistence codecs. |
 | `ClosedCandleCache.kt` | single-value cache for closed-candle-only results (today the SMC). |

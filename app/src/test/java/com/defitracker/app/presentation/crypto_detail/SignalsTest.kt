@@ -1,5 +1,9 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.TradeSignal
+import com.defitracker.app.core.detectFvgTap
+import com.defitracker.app.core.detectMaWickRejection
+import com.defitracker.app.core.detectSweepReclaim
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

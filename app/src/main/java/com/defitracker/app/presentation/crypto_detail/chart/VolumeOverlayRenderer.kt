@@ -1,12 +1,13 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
 import android.graphics.*
+import android.graphics.Canvas
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.presentation.crypto_detail.*
 import com.github.mikephil.charting.components.YAxis
 import java.util.Locale
 import kotlin.math.*
-
-import android.graphics.Canvas
-import com.defitracker.app.presentation.crypto_detail.*
 
 internal fun PriceCombinedChart.drawVolumeOverlay(canvas: Canvas, candles: List<CandleData>, visibleStart: Int, visibleEnd: Int) {
     if (!prefsRef.value.volumeVisible) return

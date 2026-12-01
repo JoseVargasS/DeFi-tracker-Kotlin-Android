@@ -1,6 +1,8 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
 import com.defitracker.app.core.Timeframes
+import com.defitracker.app.core.withLiveCandle
 
 // Resultado de fusionar la cola del REST con las velas en memoria.
 // `changed` = cualquier vela cambio (aunque no haya vela nueva); `closedChanged` = cambio

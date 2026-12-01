@@ -31,7 +31,7 @@ import androidx.navigation.navArgument
 import com.defitracker.app.core.Brokers
 import com.defitracker.app.presentation.crypto_detail.CryptoDetailScreen
 import com.defitracker.app.presentation.crypto_detail.DetailSeed
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
+import com.defitracker.app.core.toDoubleValue
 import com.defitracker.app.presentation.crypto_list.CryptoListScreen
 import androidx.compose.ui.res.painterResource
 import com.defitracker.app.presentation.wallet.WalletScreen

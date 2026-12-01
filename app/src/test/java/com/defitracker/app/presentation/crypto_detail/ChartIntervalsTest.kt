@@ -1,6 +1,14 @@
 package com.defitracker.app.presentation.crypto_detail
 
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.MAX_HISTORY_CANDLES
+import com.defitracker.app.core.capHistory
+import com.defitracker.app.core.forSourceInterval
+import com.defitracker.app.core.intervalForSource
+import com.defitracker.app.core.mergeOlderCandles
+import com.defitracker.app.core.olderBeforeTimeMs
+import com.defitracker.app.core.withLiveCandlePrice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame

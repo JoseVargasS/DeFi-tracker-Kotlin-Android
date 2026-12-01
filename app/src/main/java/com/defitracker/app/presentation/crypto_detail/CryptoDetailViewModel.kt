@@ -7,12 +7,35 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.MAX_HISTORY_CANDLES
+import com.defitracker.app.core.RSI_DIV_EARLY_LOOKBACK
+import com.defitracker.app.core.SmcData
 import com.defitracker.app.core.Timeframes
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.capHistory
+import com.defitracker.app.core.computeSmc
+import com.defitracker.app.core.detectFvgConfluenceMultiTF
+import com.defitracker.app.core.detectObConfluenceMultiTF
+import com.defitracker.app.core.detectRsiDivergences
+import com.defitracker.app.core.forSourceInterval
+import com.defitracker.app.core.formatRepositoryPrice
+import com.defitracker.app.core.higherConfluenceTfs
+import com.defitracker.app.core.intervalForSource
+import com.defitracker.app.core.mergeOlderCandles
+import com.defitracker.app.core.olderBeforeTimeMs
+import com.defitracker.app.core.rsiMaOf
+import com.defitracker.app.core.toCandleList
+import com.defitracker.app.core.toDoubleValue
+import com.defitracker.app.core.withFormedLiveCandle
 import com.defitracker.app.data.repository.CryptoRepositoryImpl
 import com.defitracker.app.domain.model.LiveBucket
 import com.defitracker.app.domain.model.LiveQuote
 import com.defitracker.app.domain.model.PairDetail
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,14 +44,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import kotlin.math.pow
-import kotlin.math.sqrt
 
 
 @HiltViewModel
@@ -287,7 +307,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
         } else {
             0L
         }
-        val intervalMs = candleDurationMs(interval)
+        val intervalMs = Timeframes.durationMs(interval)
         val missedMoreThanTail = sinceTimeMs > 0L && intervalMs > 0L &&
             System.currentTimeMillis() - sinceTimeMs >= intervalMs * limit.coerceAtLeast(1)
         val requestLimit = if (missedMoreThanTail) 500 else limit
@@ -1105,7 +1125,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     val candlesNow = _state.value.candles
                     val lastNow = candlesNow.lastOrNull()
                     val nowMs = System.currentTimeMillis()
-                    val durMs = candleDurationMs(_state.value.selectedInterval)
+                    val durMs = Timeframes.durationMs(_state.value.selectedInterval)
                     val closed = lastNow != null && durMs > 0L && nowMs >= lastNow.time + durMs
                     if (closed && !tailSyncing) {
                         tailSyncing = true
@@ -1264,7 +1284,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                     }
                     // nota: wake-up exacto al cierre; si la vela cierra antes del proximo tick, syncTail justo ahi
                     val lastClose = _state.value.candles.lastOrNull()
-                    val durClose = candleDurationMs(_state.value.selectedInterval)
+                    val durClose = Timeframes.durationMs(_state.value.selectedInterval)
                     if (lastClose != null && durClose > 0L && !tailSyncing) {
                         val msToClose = lastClose.time + durClose - System.currentTimeMillis()
                         if (msToClose in 1L..DETAIL_REFRESH_MS) {
@@ -1743,7 +1763,7 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                 return
             }
             // se esperaba un bucket nuevo y no llego: al tercer cierre, full load
-            val dur = candleDurationMs(interval)
+            val dur = Timeframes.durationMs(interval)
             val oldLast = current.candles.lastOrNull()?.time ?: 0L
             if (dur > 0L && nowMs >= oldLast + dur) {
                 noNewCandleStreak++

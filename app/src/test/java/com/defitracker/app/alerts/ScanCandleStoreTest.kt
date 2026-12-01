@@ -1,9 +1,9 @@
 package com.defitracker.app.alerts
 
-import com.defitracker.app.presentation.crypto_detail.CandleData
-import com.defitracker.app.presentation.crypto_detail.RSI_DIV_EARLY_LOOKBACK
-import com.defitracker.app.presentation.crypto_detail.calculateRsi
-import com.defitracker.app.presentation.crypto_detail.detectRsiDivergences
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.RSI_DIV_EARLY_LOOKBACK
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.detectRsiDivergences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

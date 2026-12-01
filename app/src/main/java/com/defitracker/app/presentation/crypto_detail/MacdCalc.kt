@@ -1,5 +1,8 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.emaSeries
+
 // MACD(12, 26, 9) clasico fijo: DIF = EMA12 - EMA26, DEA = EMA9(DIF), histograma = 2 * (DIF - DEA)
 
 data class MacdData(

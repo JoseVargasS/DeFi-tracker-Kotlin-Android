@@ -1,6 +1,6 @@
 package com.defitracker.app.alerts
 
-import com.defitracker.app.presentation.crypto_detail.CandleData
+import com.defitracker.app.core.CandleData
 
 // Velas del escaner de alertas.
 //

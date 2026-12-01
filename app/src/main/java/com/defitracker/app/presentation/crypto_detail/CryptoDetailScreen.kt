@@ -1,8 +1,5 @@
 package com.defitracker.app.presentation.crypto_detail
 
-import com.defitracker.app.presentation.crypto_detail.chart.*
-import com.defitracker.app.presentation.crypto_detail.sheets.*
-
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -21,15 +18,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
@@ -38,20 +35,20 @@ import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.HorizontalRule
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,37 +56,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import com.defitracker.app.presentation.components.PillGrid
-import com.defitracker.app.presentation.components.PillOption
-import com.defitracker.app.presentation.components.SheetSectionTitle
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.toColorInt
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.defitracker.app.R
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.CandleData
 import com.defitracker.app.core.Timeframes
+import com.defitracker.app.core.formatCompactVol
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.toDoubleValue
+import com.defitracker.app.presentation.components.PillGrid
+import com.defitracker.app.presentation.components.PillOption
+import com.defitracker.app.presentation.components.SheetSectionTitle
+import com.defitracker.app.presentation.crypto_detail.chart.*
+import com.defitracker.app.presentation.crypto_detail.sheets.*
+import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
@@ -100,18 +102,17 @@ import com.defitracker.app.ui.theme.Geist
 import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.LineDiv
 import com.defitracker.app.ui.theme.SheetBg
-import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.github.mikephil.charting.charts.BarChart
 import com.github.mikephil.charting.charts.BarLineChartBase
 import com.github.mikephil.charting.charts.CombinedChart
 import com.github.mikephil.charting.charts.LineChart
 import com.github.mikephil.charting.components.LimitLine
+import com.github.mikephil.charting.components.MarkerView
 import com.github.mikephil.charting.components.XAxis
 import com.github.mikephil.charting.components.YAxis
 import com.github.mikephil.charting.data.*
 import com.github.mikephil.charting.formatter.ValueFormatter
 import com.github.mikephil.charting.highlight.Highlight
-
 import com.github.mikephil.charting.listener.ChartTouchListener
 import com.github.mikephil.charting.listener.OnChartGestureListener
 import com.github.mikephil.charting.renderer.XAxisRenderer
@@ -119,7 +120,6 @@ import com.github.mikephil.charting.utils.MPPointF
 import com.github.mikephil.charting.utils.Transformer
 import com.github.mikephil.charting.utils.Utils
 import com.github.mikephil.charting.utils.ViewPortHandler
-import com.github.mikephil.charting.components.MarkerView
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.abs
@@ -127,6 +127,8 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -851,7 +853,7 @@ internal fun fibStepMs(candles: List<CandleData>, interval: String): Long {
         val s = candles.last().time - candles[candles.size - 2].time
         if (s > 0L) return s
     }
-    return candleDurationMs(interval)
+    return Timeframes.durationMs(interval)
 }
 
 internal fun fibIndexToTime(candles: List<CandleData>, idx: Int, interval: String): Long {
@@ -873,7 +875,7 @@ internal fun fibTimeToIndexVirtual(candles: List<CandleData>, time: Long, interv
 }
 
 internal fun formatCandleCountdown(interval: String, candleTime: Long): String {
-    val dur = candleDurationMs(interval)
+    val dur = Timeframes.durationMs(interval)
     if (dur <= 0L) return "--:--"
     val now = System.currentTimeMillis()
     // al cerrar la vela se rola al siguiente borde, nunca se clava en 00:00

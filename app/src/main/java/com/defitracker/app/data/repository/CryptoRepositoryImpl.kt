@@ -34,8 +34,8 @@ import com.defitracker.app.domain.model.LiveBucket
 import com.defitracker.app.domain.model.LiveQuote
 import com.defitracker.app.domain.model.PairDetail
 import com.defitracker.app.domain.model.TakerVolume
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
-import com.defitracker.app.presentation.crypto_detail.formatRepositoryPrice
+import com.defitracker.app.core.toDoubleValue
+import com.defitracker.app.core.formatRepositoryPrice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

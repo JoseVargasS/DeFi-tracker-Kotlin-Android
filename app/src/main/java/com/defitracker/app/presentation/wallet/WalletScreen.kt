@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.defitracker.app.R
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
-import com.defitracker.app.presentation.crypto_detail.formatTokenAmount
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.formatTokenAmount
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed

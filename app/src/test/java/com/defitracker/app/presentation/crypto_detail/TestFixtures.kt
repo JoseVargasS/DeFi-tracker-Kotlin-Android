@@ -1,5 +1,7 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+
 fun testCandle(
     index: Int,
     open: Double,

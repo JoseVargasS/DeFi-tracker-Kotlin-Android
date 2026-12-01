@@ -1,5 +1,7 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.Timeframes
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,8 +37,8 @@ class CryptoDetailTimeUtilsTest {
 
     @Test
     fun `candle duration and nearest candle mapping cover empty and equal boundaries`() {
-        assertEquals(0L, candleDurationMs("unknown"))
-        assertEquals(86_400_000L, candleDurationMs("1d"))
+        assertEquals(0L, Timeframes.durationMs("unknown"))
+        assertEquals(86_400_000L, Timeframes.durationMs("1d"))
         assertEquals(0, timeToIndex(emptyList(), 123L))
         assertEquals(1, timeToIndex(candles, 70_000L))
         assertEquals(2, timeToIndex(candles, 90_000L))

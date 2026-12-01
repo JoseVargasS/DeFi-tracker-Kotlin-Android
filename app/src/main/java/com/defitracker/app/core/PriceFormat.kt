@@ -1,4 +1,4 @@
-package com.defitracker.app.presentation.crypto_detail
+package com.defitracker.app.core
 
 import kotlin.math.abs
 

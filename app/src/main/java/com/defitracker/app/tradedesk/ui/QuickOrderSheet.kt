@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.defitracker.app.presentation.components.PillGrid
 import com.defitracker.app.presentation.components.PillOption
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
+import com.defitracker.app.core.formatPriceForChart
 import com.defitracker.app.tradedesk.controller.TradeBatchController
 import com.defitracker.app.tradedesk.domain.QuickOrderForms
 import com.defitracker.app.tradedesk.domain.QuickOrderItem

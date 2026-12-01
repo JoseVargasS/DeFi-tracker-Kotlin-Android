@@ -1,9 +1,12 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.detectRsiDivergences
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 /**
  * Las divergencias confirmadas NO se pueden cachear aunque en apariencia sólo dependan

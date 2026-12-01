@@ -27,7 +27,7 @@ Estado: **las 7 fases ejecutadas; 413 tests / 63 clases / 0 fallos**.
 
 ## FASE 4 — Partir archivos legacy (solo movimientos verbatim)
 
-- [x] `LiveCandleForm.kt`: `withLiveCandle`, `withFormedLiveCandle`, `monthStartUtc`
+- [x] `core/LiveCandleForm.kt`: `withLiveCandle`, `withFormedLiveCandle`, `monthStartUtc`
 - [x] `CryptoDetailModels.kt`: `DetailSeed`, `CryptoDetailState`, `CandleData`
 - [x] `PriceChartView.kt`: composable `PriceChart`, `cachedChartTypeface`, `OKXChartMarker`
 - [x] Sin tocar el gate rebuild/patch-in-place ni `viewportKey()`

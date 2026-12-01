@@ -1,5 +1,6 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
 import com.defitracker.app.presentation.crypto_detail.chart.measureContextKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals

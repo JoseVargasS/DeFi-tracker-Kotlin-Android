@@ -56,7 +56,7 @@ import com.defitracker.app.domain.model.CryptoPair
 import com.defitracker.app.presentation.alerts.AlertsBottomSheet
 import com.defitracker.app.presentation.alerts.AlertsViewModel
 import com.defitracker.app.presentation.crypto_detail.DetailSeed
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
+import com.defitracker.app.core.toDoubleValue
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed

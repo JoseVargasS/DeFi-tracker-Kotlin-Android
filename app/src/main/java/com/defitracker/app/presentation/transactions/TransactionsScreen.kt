@@ -54,8 +54,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.defitracker.app.data.remote.dto.EtherscanTransactionDto
 import com.defitracker.app.core.Chains
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
-import com.defitracker.app.presentation.crypto_detail.formatTokenAmount
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.formatTokenAmount
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.CardBg

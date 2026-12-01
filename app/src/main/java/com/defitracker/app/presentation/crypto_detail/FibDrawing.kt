@@ -1,5 +1,6 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
 import com.defitracker.app.core.Timeframes
 import com.defitracker.app.ui.theme.ChartColors
 
@@ -43,9 +44,6 @@ fun maWidthLabel(w: Float): String =
 // agnostic a direccion, sirve alcista y bajista
 fun fibLevelPrice(start: Double, end: Double, ratio: Float): Double =
     start + (end - start) * ratio
-
-// duracion de cada vela en ms, compartida por chart, ViewModel y worker de alertas
-fun candleDurationMs(interval: String): Long = Timeframes.durationMs(interval)
 
 // timestamp -> indice mas cercano, asi el fibo se reubica solo al agregar temporalidades
 fun timeToIndex(candles: List<CandleData>, time: Long): Int {
@@ -118,3 +116,4 @@ fun decodeFibOverlays(raw: String?): List<FibOverlay> {
         )
     }.take(MAX_FIBS_PER_SYMBOL)
 }
+

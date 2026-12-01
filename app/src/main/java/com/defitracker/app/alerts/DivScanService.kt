@@ -11,21 +11,20 @@ import com.defitracker.app.data.local.DivAlertDao
 import com.defitracker.app.data.local.DivAlertEntity
 import com.defitracker.app.data.local.TrackedPairDao
 import com.defitracker.app.data.repository.CryptoRepositoryImpl
-import com.defitracker.app.presentation.crypto_detail.CandleData
-import com.defitracker.app.presentation.crypto_detail.RSI_DIV_EARLY_LOOKBACK
-import com.defitracker.app.presentation.crypto_detail.RsiDiv
-import com.defitracker.app.presentation.crypto_detail.calculateRsi
-import com.defitracker.app.presentation.crypto_detail.candleDurationMs
-import com.defitracker.app.presentation.crypto_detail.detectFvgTap
-import com.defitracker.app.presentation.crypto_detail.detectMaWickRejection
-import com.defitracker.app.presentation.crypto_detail.detectRsiDivergences
-import com.defitracker.app.presentation.crypto_detail.detectSweepReclaim
-import com.defitracker.app.presentation.crypto_detail.forSourceInterval
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
-import com.defitracker.app.presentation.crypto_detail.intervalForSource
-import com.defitracker.app.presentation.crypto_detail.toCandleList
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
-import com.defitracker.app.presentation.crypto_detail.withLiveCandlePrice
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.RSI_DIV_EARLY_LOOKBACK
+import com.defitracker.app.core.RsiDiv
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.detectFvgTap
+import com.defitracker.app.core.detectMaWickRejection
+import com.defitracker.app.core.detectRsiDivergences
+import com.defitracker.app.core.detectSweepReclaim
+import com.defitracker.app.core.forSourceInterval
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.intervalForSource
+import com.defitracker.app.core.toCandleList
+import com.defitracker.app.core.toDoubleValue
+import com.defitracker.app.core.withLiveCandlePrice
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -187,7 +186,7 @@ class DivScanService : Service() {
         val guardadas = if (agregado) null else scanStore.velas(source, symbol, interval)
 
         if (guardadas != null &&
-            !scanStore.necesitaCargaCompleta(source, symbol, interval, candleDurationMs(interval))
+            !scanStore.necesitaCargaCompleta(source, symbol, interval, Timeframes.durationMs(interval))
         ) {
             val cola = repository.getLatestKlines(
                 symbol,
@@ -350,13 +349,13 @@ class DivScanService : Service() {
             try {
                 if (divAlertDao.countSince(symbol, source, kind, now - CONF_COOLDOWN_MS) > 0) return@forEach
             } catch (_: Exception) { return@forEach }
-            val best = tfs.maxByOrNull { candleDurationMs(it) } ?: tfs.first()
+            val best = tfs.maxByOrNull { Timeframes.durationMs(it) } ?: tfs.first()
             val candleTime = fresh.filter { it.second.bullish == bull }.maxOfOrNull { it.third } ?: now
             val id = confluenceAlertId(source, symbol, bull, candleTime)
             try {
                 if (divAlertDao.getById(id) != null) return@forEach
                 val dir = if (bull) "alcista" else "bajista"
-                val tfLabel = tfs.sortedBy { candleDurationMs(it) }.joinToString("+")
+                val tfLabel = tfs.sortedBy { Timeframes.durationMs(it) }.joinToString("+")
                 val message = "¡🔥 Doble confirmación $dir $tfLabel en $displaySymbol!"
                 divAlertDao.insert(
                     DivAlertEntity(
@@ -450,7 +449,7 @@ class DivScanService : Service() {
 
     // pres/confirmadas del mismo evento con el pivote hasta 2 velas corrido
     private suspend fun findNearby(symbol: String, source: String, interval: String, kind: String, candleTime: Long, status: String): DivAlertEntity? {
-        val step = candleDurationMs(interval)
+        val step = Timeframes.durationMs(interval)
         if (step <= 0L) return null
         val span = 2 * step
         return divAlertDao.findNearby(symbol, source, interval, kind, candleTime - span, candleTime + span, status)

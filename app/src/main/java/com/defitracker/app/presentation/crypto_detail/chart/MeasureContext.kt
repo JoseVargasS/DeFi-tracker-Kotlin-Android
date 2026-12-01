@@ -1,6 +1,6 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
-import com.defitracker.app.presentation.crypto_detail.CandleData
+import com.defitracker.app.core.CandleData
 
 /**
  * Contexto de la medicion (herramienta de medir).

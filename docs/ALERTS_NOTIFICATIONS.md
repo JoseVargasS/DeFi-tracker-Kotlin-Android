@@ -23,7 +23,7 @@ else was scanned, so a Bitunix pair never produced an alert.
 Rules that keep the result identical across brokers:
 
 - **Same candles as the chart.** The interval mapping and the calendar aggregation live in
-  `presentation/crypto_detail/ChartIntervals.kt` (`intervalForSource`, `forSourceInterval`)
+  `core/CandleSeries.kt` (`intervalForSource`, `forSourceInterval`)
   and both the chart and the scanner call them. Do not re-map the timeframe in the scanner.
 - **Same live candle.** Binance, MEXC and BingX publish the in-progress candle; Bitunix does
   not, so the scanner synthesizes it and fills it with the REST price

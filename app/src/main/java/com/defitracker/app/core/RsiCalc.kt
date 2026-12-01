@@ -1,4 +1,4 @@
-package com.defitracker.app.presentation.crypto_detail
+package com.defitracker.app.core
 
 // RSI(14) + parseo de klines compartido entre chart y worker de alertas
 

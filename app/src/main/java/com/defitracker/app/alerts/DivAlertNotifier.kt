@@ -11,13 +11,14 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.compose.ui.graphics.toArgb
 import com.defitracker.app.MainActivity
 import com.defitracker.app.R
 import com.defitracker.app.core.Brokers
+import com.defitracker.app.core.formatPriceForChart
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
@@ -221,7 +222,7 @@ class DivAlertNotifier @Inject constructor(
     ) {
         val displaySymbol = Brokers.displaySymbol(symbol)
         val dir = direction.uppercase().takeIf { it == "SHORT" } ?: "LONG"
-        val priceTxt = if (touchedPrice > 0) com.defitracker.app.presentation.crypto_detail.formatPriceForChart(touchedPrice) else "tu zona"
+        val priceTxt = if (touchedPrice > 0) formatPriceForChart(touchedPrice) else "tu zona"
         val title = "$displaySymbol llegó a tu zona de $dir!"
         val text = "Objetivo $targetTxt · tocó $priceTxt · Toca para ver la gráfica"
         val bullish = dir == "LONG"

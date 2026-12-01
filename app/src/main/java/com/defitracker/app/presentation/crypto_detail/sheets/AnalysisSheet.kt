@@ -80,6 +80,7 @@ import androidx.core.graphics.toColorInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.defitracker.app.R
 import com.defitracker.app.core.Timeframes
+import com.defitracker.app.core.fmtPulsePrice
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
@@ -282,3 +283,4 @@ private fun formatPulseTime(ms: Long): String {
         ""
     }
 }
+

@@ -1,5 +1,9 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.SmcZone
+import com.defitracker.app.core.SmcZoneKind
+import com.defitracker.app.core.detectFvgConfluenceMultiTF
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

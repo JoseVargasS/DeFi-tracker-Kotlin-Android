@@ -187,12 +187,12 @@ the screen.
 
 ## 6. Text rules inside the chart
 
-- Price labels: `formatPriceForChart` / `formatAxisPrice` from `PriceFormat.kt`. Never
+- Price labels: `formatPriceForChart` / `formatAxisPrice` from `core/PriceFormat.kt`. Never
   hand-roll decimals or thousands separators: tiny tokens need adaptive precision.
 - Decimals scale with the price, not fixed per band: `priceDecimals` keeps 6 below `$1` and
   opens to 8 under `0.0001` (PEPE at `0.00000812` must not read `0.000008`). The axis
   derives its decimals from the current price and caps at 8 too.
-- Number formatting for the Pulse/analysis: `PriceFormat.kt` too.
+- Number formatting for the Pulse/analysis: `core/PriceFormat.kt` too.
 - The candle countdown repaints only its own tag area (`invalidateCountdownIfChanged`); do not
   move it into the general invalidation path.
 

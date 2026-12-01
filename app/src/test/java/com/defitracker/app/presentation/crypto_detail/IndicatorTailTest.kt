@@ -1,13 +1,17 @@
 package com.defitracker.app.presentation.crypto_detail
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.SmcData
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.rsiMaOf
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * Guardián del cálculo incremental: al mover SOLO la última vela (un tick de precio),

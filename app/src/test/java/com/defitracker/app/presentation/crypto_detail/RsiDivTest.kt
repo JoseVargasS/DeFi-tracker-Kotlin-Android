@@ -1,5 +1,8 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.RsiDiv
+import com.defitracker.app.core.RsiDivKind
+import com.defitracker.app.core.detectRsiDivergences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -11,7 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.defitracker.app.tradedesk.domain.TradeSymbols
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
+import com.defitracker.app.core.formatPriceForChart
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.CardBg

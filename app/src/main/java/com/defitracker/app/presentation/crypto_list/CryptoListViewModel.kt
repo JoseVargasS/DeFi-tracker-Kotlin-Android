@@ -11,7 +11,7 @@ import com.defitracker.app.domain.model.CryptoPair
 import com.defitracker.app.domain.model.PairDetail
 import com.defitracker.app.data.repository.CryptoRepositoryImpl
 import com.defitracker.app.core.Brokers
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
+import com.defitracker.app.core.toDoubleValue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

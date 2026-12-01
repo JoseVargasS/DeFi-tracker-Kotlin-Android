@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.sp
 import com.defitracker.app.R
 import com.defitracker.app.core.Brokers
 import com.defitracker.app.domain.model.CryptoPair
-import com.defitracker.app.presentation.crypto_detail.formatPriceForChart
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.toDoubleValue
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.Geist

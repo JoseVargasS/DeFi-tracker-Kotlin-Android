@@ -20,6 +20,9 @@ import java.util.Locale
 // composable: no comparten estado con nada mas. (V) docs/CHART_PIPELINE.md §9
 
 // la fuente se lee de disco una sola vez por proceso, no en cada montaje de chart
+
+import com.defitracker.app.core.formatPriceForChart
+import com.defitracker.app.core.formatCompactVol
 internal var cachedChartTypeface: android.graphics.Typeface? = null
 
 // ─── FIX 2 & 3: OKX MARKER ───────────────────────────────────────────────────

@@ -1,14 +1,15 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
 import android.graphics.*
+import android.graphics.Canvas
 import android.graphics.Color as GraphicsColor
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.formatAxisPrice
+import com.defitracker.app.presentation.crypto_detail.*
+import com.defitracker.app.ui.theme.ChartColors
 import com.github.mikephil.charting.components.YAxis
 import java.util.Locale
 import kotlin.math.*
-import com.defitracker.app.ui.theme.ChartColors
-
-import android.graphics.Canvas
-import com.defitracker.app.presentation.crypto_detail.*
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

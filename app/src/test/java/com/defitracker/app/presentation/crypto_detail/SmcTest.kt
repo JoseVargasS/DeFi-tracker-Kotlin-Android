@@ -1,5 +1,18 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.SmcEvent
+import com.defitracker.app.core.SmcEventKind
+import com.defitracker.app.core.SmcSwing
+import com.defitracker.app.core.SmcZoneKind
+import com.defitracker.app.core.aggregateByCount
+import com.defitracker.app.core.computeSmc
+import com.defitracker.app.core.detectFvg
+import com.defitracker.app.core.detectOrderBlocks
+import com.defitracker.app.core.detectPremium
+import com.defitracker.app.core.detectStructure
+import com.defitracker.app.core.detectSwings
+import com.defitracker.app.core.higherConfluenceTfs
+import com.defitracker.app.core.higherTfLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

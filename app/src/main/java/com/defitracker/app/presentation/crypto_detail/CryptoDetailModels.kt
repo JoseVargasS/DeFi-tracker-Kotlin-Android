@@ -1,9 +1,12 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.RsiDiv
+import com.defitracker.app.core.SmcData
 import com.defitracker.app.domain.model.PairDetail
 
-// semilla de la lista (precio/%/vol ya en mano): pinta el header al instante,
-// el detalle fresco la reemplaza al llegar. H/L arranca en el precio.
+// semilla de la lista (precio/%/vol ya en mano): pinta el header al instante, el
+// detalle fresco la reemplaza al llegar. H/L arranca en el precio.
 data class DetailSeed(
     val price: String = "",
     val pct: String = "",
@@ -48,17 +51,6 @@ data class CryptoDetailState(
     // estado valido, y mezclar la cola del TF nuevo sobre velas viejas dejaba velas
     // de otro intervalo dentro de la serie.
     val candlesInterval: String = ""
-)
-
-data class CandleData(
-    val time: Long,
-    val open: Double,
-    val high: Double,
-    val low: Double,
-    val close: Double,
-    val volume: Double = 0.0,
-    // taker buy base volume (indice 9 de klines Binance), sell = volume - buy
-    val takerBuyVol: Double = 0.0
 )
 
 // El mismo volcado de computo en tick, full load y tail: un solo lugar pa' los 15

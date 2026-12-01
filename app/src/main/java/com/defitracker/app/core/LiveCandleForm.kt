@@ -1,4 +1,4 @@
-package com.defitracker.app.presentation.crypto_detail
+package com.defitracker.app.core
 
 import com.defitracker.app.core.Timeframes
 import com.defitracker.app.domain.model.LiveBucket
@@ -12,7 +12,7 @@ internal fun List<CandleData>.withLiveCandle(
     nowMs: Long = System.currentTimeMillis()
 ): List<CandleData> {
     val last = lastOrNull() ?: return this
-    val dur = candleDurationMs(interval)
+    val dur = Timeframes.durationMs(interval)
     if (dur <= 0L) return this
     val bucket = when {
         // el mes no tiene duracion fija: primer dia del mes UTC, igual que el exchange

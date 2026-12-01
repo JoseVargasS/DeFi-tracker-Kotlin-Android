@@ -1,14 +1,18 @@
 package com.defitracker.app.presentation.crypto_detail.chart
 
 import android.graphics.*
+import android.graphics.Canvas
 import android.graphics.Color as GraphicsColor
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.SMC_PREMIUM_LOOKBACK
+import com.defitracker.app.core.SmcEventKind
+import com.defitracker.app.core.SmcZoneKind
+import com.defitracker.app.core.sortTfsForTag
+import com.defitracker.app.presentation.crypto_detail.*
+import com.defitracker.app.ui.theme.ChartColors
 import com.github.mikephil.charting.components.YAxis
 import java.util.Locale
 import kotlin.math.*
-import com.defitracker.app.ui.theme.ChartColors
-
-import android.graphics.Canvas
-import com.defitracker.app.presentation.crypto_detail.*
 
 private const val SMC_TAG_PAD_X = 14f
 private const val SMC_TAG_PAD_Y = 6f

@@ -1,4 +1,4 @@
-package com.defitracker.app.presentation.crypto_detail
+package com.defitracker.app.core
 
 // señales de entrada sobre velas, funciones puras sin Android (testeables)
 data class TradeSignal(

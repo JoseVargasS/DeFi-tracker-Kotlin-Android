@@ -118,6 +118,7 @@ import kotlin.math.roundToInt
 import com.defitracker.app.presentation.crypto_detail.*
 import com.defitracker.app.presentation.crypto_detail.chart.*
 import com.defitracker.app.presentation.crypto_detail.sheets.*
+import com.defitracker.app.core.RsiDivKind
 
 @Composable
 fun RsiChart(
@@ -411,3 +412,4 @@ fun RsiChart(
         }
     )
 }
+

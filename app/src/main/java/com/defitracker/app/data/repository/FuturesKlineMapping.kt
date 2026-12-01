@@ -2,7 +2,7 @@ package com.defitracker.app.data.repository
 
 import com.defitracker.app.data.remote.dto.BingxKlineDto
 import com.defitracker.app.data.remote.dto.BitunixKlineDto
-import com.defitracker.app.presentation.crypto_detail.toDoubleValue
+import com.defitracker.app.core.toDoubleValue
 
 // fila estilo Binance: [openTime, open, high, low, close, volume, closeTime, quoteVol, trades, takerBuy]
 // Las dos APIs devuelven descendente y con `time` de distinto tipo (Bitunix String, BingX Long).

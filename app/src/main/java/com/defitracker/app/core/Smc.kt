@@ -1,5 +1,6 @@
-package com.defitracker.app.presentation.crypto_detail
+package com.defitracker.app.core
 
+import com.defitracker.app.core.CandleData
 import com.defitracker.app.core.Timeframes
 import kotlin.math.abs
 import kotlin.math.max

@@ -73,7 +73,8 @@ not just "BUILD SUCCESSFUL". Build, device and measurement recipes: `docs/DEVELO
 - `ui/theme`: colors/theme, including the shared `ChartColors` palette.
 - `core/Timeframes.kt`: single catalog for chart labels, durations, Binance/MEXC/TradingView mappings, alert intervals, MA timeframes, and chart aggregation rules.
 - `core/Brokers.kt`: single catalog for the `source` strings (`Bitunix`, `BingX`, `Binance`, `MEXC`, `TV`), the search chip order, futures/spot classification and source labels. Do not write the source strings by hand elsewhere.
-- `presentation/crypto_detail`: chart screen, chart ViewModel, pure indicator calculations, chart preferences, and per-symbol overlays.
+- `core/`: the pure candle layer shared by chart, repository and the alert scanner: `CandleData.kt` (the candle itself), `CandleSeries.kt` (per-source interval mapping, calendar aggregation, live-candle synthesis), `LiveCandleForm.kt`, `RsiCalc.kt`, `RsiDiv.kt`, `Signals.kt`, `Smc.kt`, `PriceFormat.kt`. `core/` never imports `presentation/`: the dependency direction is presentation -> core, data -> core, alerts -> core.
+- `presentation/crypto_detail`: chart screen, chart ViewModel, chart-only maths (viewport, matrices, overlays), chart preferences, and per-symbol overlays. No candle or indicator maths that the scanner needs: that lives in `core/`.
 - `tradedesk/domain`: pure trading rules (symbols, sizing, PnL, TP/SL plan, month curve, archive R1–R4). No Android imports; unit-tested in JVM.
 - `tradedesk/data`: the three private broker clients (MEXC, Bitunix, BingX), their signatures, the keystore, `config.json` and `trades.log`.
 - `tradedesk/session`: the live session (singleton, foreground only), its jobs, its state and the event/log helpers.
@@ -142,7 +143,7 @@ Why each of these exists, and how to verify it: `docs/CHART_PIPELINE.md` §2–�
 
 - `core/Timeframes.kt` is the only catalog for chart intervals, durations, exchange mappings, MA timeframes, alert settings, taker support, and chart aggregation. Do not add another local timeframe list.
 - `ui/theme/Color.kt` contains `ChartColors`, including Compose colors, alpha variants, and hex values used by chart rendering and persisted overlay defaults. Do not add new chart color literals elsewhere.
-- `presentation/crypto_detail/PriceFormat.kt` owns the chart, Pulse, repository, axis-price, and compact-volume policies. Keep the named policies separate when their output contracts differ, but do not duplicate their implementations.
+- `core/PriceFormat.kt` owns the chart, Pulse, repository, axis-price, and compact-volume policies. Keep the named policies separate when their output contracts differ, but do not duplicate their implementations.
 
 ## Incremental indicator caches
 
@@ -178,7 +179,7 @@ Why each of these exists, and how to verify it: `docs/CHART_PIPELINE.md` §2–�
 - Never open or validate the sound URI from the app (`openAssetFileDescriptor`, etc.). The app has no media read permission and the sound is played by SystemUI, so probing it silently downgrades valid tones to the default. `resolveSound` stays syntactic (blank / unparseable / no scheme → default).
 - `MediaPlayer: NullPointerException: uri` in logcat is MIUI's hour-of-day "nature sound", logged by `system_server`/`systemui`. It is not this app; do not add defensive code for it.
 - Price alerts use `alertId.hashCode()` as notification id and a five-minute repeat throttle lives in `DivScanService`.
-- The background scanner (`DivScanService`) watches **all four brokers** (Binance, MEXC, Bitunix, BingX) with the same maths: RSI divergences, entry signals and multi-timeframe confluence. It must request the **same candles as the chart** (`presentation/crypto_detail/ChartIntervals.kt` owns the timeframe mapping and the calendar aggregation), synthesize the live candle for Bitunix, and keep the **source in the alert id and in the dedupe queries**: Binance and Bitunix share the symbol (`BTCUSDT`) and without it one broker's alert suppresses the other's. Sequential requests only, 400 ms apart (500 ms for MEXC). TV is not scanned.
+- The background scanner (`DivScanService`) watches **all four brokers** (Binance, MEXC, Bitunix, BingX) with the same maths: RSI divergences, entry signals and multi-timeframe confluence. It must request the **same candles as the chart** (`core/CandleSeries.kt` owns the timeframe mapping and the calendar aggregation), synthesize the live candle for Bitunix, and keep the **source in the alert id and in the dedupe queries**: Binance and Bitunix share the symbol (`BTCUSDT`) and without it one broker's alert suppresses the other's. Sequential requests only, 400 ms apart (500 ms for MEXC). TV is not scanned.
 - Price alerts already work per source (`getPairDetail(symbol, source)`); the symbol shown to the user is always without a separator (`Brokers.displaySymbol`).
 
 Channel ids, notification ids, the throttle, the per-broker scanner and silent-alert triage: `docs/ALERTS_NOTIFICATIONS.md`.

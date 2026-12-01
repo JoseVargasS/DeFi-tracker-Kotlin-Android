@@ -1,5 +1,13 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+import com.defitracker.app.core.RSI_DIV_EARLY_LOOKBACK
+import com.defitracker.app.core.RSI_DIV_LOOKBACK
+import com.defitracker.app.core.RSI_MA_PERIOD
+import com.defitracker.app.core.RsiDiv
+import com.defitracker.app.core.calculateRsi
+import com.defitracker.app.core.detectRsiDivergences
+import com.defitracker.app.core.SmcData
 import kotlin.math.pow
 import kotlin.math.sqrt
 

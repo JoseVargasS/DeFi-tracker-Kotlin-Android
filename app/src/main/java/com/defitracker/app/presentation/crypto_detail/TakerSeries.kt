@@ -1,5 +1,7 @@
 package com.defitracker.app.presentation.crypto_detail
 
+import com.defitracker.app.core.CandleData
+
 // buy/sell del taker por INDICE de vela. El cache va por time, no por posicion: al
 // prependear historia o al restaurar un snapshot con velas de mas, los indices se corren
 // y copiar las listas viejas dejaba las barras pintadas sobre otras velas.
