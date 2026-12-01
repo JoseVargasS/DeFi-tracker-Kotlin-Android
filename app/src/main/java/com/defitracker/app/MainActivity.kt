@@ -118,7 +118,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // El detalle y el Trading Zone dibujan su propio topBar (con su
+                // statusBarsPadding): el inset superior es suyo. Cuando este Scaffold no
+                // pinta topBar pero igual empujaba el contenido systemBars, el inset se
+                // contaba dos veces y quedaba una franja muerta sobre la cabecera.
+                val scaffoldInsets = if (showMainChrome) {
+                    ScaffoldDefaults.contentWindowInsets
+                } else {
+                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                }
+
                 Scaffold(
+                    contentWindowInsets = scaffoldInsets,
                     topBar = {
                         if (showMainChrome && currentDestination?.route != Screen.Trade.route) {
                             CenterAlignedTopAppBar(
