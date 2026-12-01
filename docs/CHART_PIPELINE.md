@@ -238,8 +238,32 @@ indicatorTailKey(symbol, interval, prefs, closedVersion, candles)
 
 1. `updatePrefs` (any indicator setting),
 2. `loadChartData` (new dataset / reload),
-3. `syncTail` (the merge can rewrite already-closed candles **without changing list size**),
-4. `refreshExtraMas` when extra-TF candles actually changed (other-TF MA alignment).
+3. `syncTail` **only when `merge.closedChanged`**: a closed candle was rewritten or a
+   new one arrived. A correction of the live candle alone is applied without bumping
+   (the in-place patch writes its O/H/L/C and the SMC/tails do not depend on it),
+4. `refreshExtraMas` when extra-TF candles actually changed (other-TF MA alignment),
+5. `refreshExtraTfIfBucketsRolled` when a higher-TF extra (SMC confluence or other-TF MA)
+   actually changed after its bucket closed.
+
+The tail no longer discards a merge because "same size and same last time": the REST can
+correct the live candle's O/H/L without bringing a new bucket, and that is exactly the case
+that used to leave the 1h/4h wick stale. `mergeTail` (`TailMerge.kt`) is the pure contract
+(`TailMergeTest`).
+
+**Live-candle repair cadence.** `syncTail` also runs every `LIVE_REPAIR_MS = 30_000L`
+while the current bucket is open (`startUpdates`), with the uncached `getLatestKlines`
+(10 rows). The 2 s price tick is not slowed and does not hit the network: it only samples
+the socket. Without this periodic repair the in-progress candle is built from 2 s samples
+alone and loses every spike between ticks on **every** timeframe (1h just makes it obvious).
+`loadChartData` runs one tail at the end for the same reason: `getKlines(forceRefresh =
+false)` can serve a 30 s-old cache, so the freshly loaded live candle gets corrected at once.
+
+**Higher-TF extras are refreshed per bucket, not per tick.** `extraSmcCandles` and
+`extraTfCandles` are requested again when `Timeframes.bucketStartMs(tf, now) >
+extraFetchedBucket[tf]` (`extraTfNeedsRefresh`, `ExtraTfRefreshTest`). Before, they were
+frozen at load time, so an FVG/OB of 1h/4h mitigated later kept producing confluence for
+hours. The refresh runs inside `syncTail` (so at most once per 30 s) and uses
+`forceRefresh = false`.
 
 Symbol and interval live in the key. The version travels **with the candle snapshot**
 (`closedVersion` parameter of `toChartComputation`): if `syncTail` bumps while a tick is
@@ -291,10 +315,23 @@ It has no moving average. It does not add a request or run on the 2 s price tick
 recalculates only when the taker data is synced, and its series is included in the chart
 snapshot for warm restore.
 
+**The series is always aligned by candle time, never by stored position.** `takerSeriesFor`
+(`TakerSeries.kt`) rebuilds `buy/sell/volDelta` from `takerCache` against the current candle
+list, and `takerRevision` is the single repaint trigger (`TakerSeriesTest`):
+
+- `syncTaker` aligns from the cache **first**, with no network; a 429 or timeout no longer
+  leaves the bars shifted. The network only corrects the buy/sell split afterwards.
+- `loadOlderHistory` bumps `takerRevision` after the prepend, even if the backfill failed
+  and the list size did not change: every index moved.
+- Warm restore does **not** copy the snapshot's taker lists (they are indexed to the
+  snapshot candles). It restores the cache by time (`restoreTakerCache`) and rebuilds the
+  series against the merged candles, which may be longer.
+
 When `loadOlderHistory` prepends a page, that page has no taker in the cache yet, so the
 left half of the subchart would have no bars. `backfillTaker` requests the missing range
 (Binance Futures, 500 per call, up to 8 pages) and rebuilds `buy/sell/volDelta` for every
-candle; if the request fails the prepend still happens and the next gesture retries.
+candle; if the request fails the prepend still happens, the series is re-aligned by time
+and the next gesture retries.
 
 ### 4.9 Early divergences expire
 
@@ -367,7 +404,18 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
 - **One SMC label per confluence group** — a zone covered by a confluence band does not repeat
   its own chip. Both FVG bands (`FVG·<TF>+…`) and OB bands (`OB·<TF>+…`) use the same unified
   dark chip placed outside to the right edge of the band, wrapping to two lines when horizontal
-  space is tight, and sharing the same collision list so simple and confluence chips never overlap.
+  space is tight. FVG confluence bands are drawn **before** the zone boxes (same layer order as
+  the OB bands): drawing them after made every group look like two stacked rectangles with the
+  chip over the candles. Both band types reach the **live edge** (`candles.size - 1`), not the
+  `endIdx` frozen when the band was detected. `+OB` on an FVG band is real: `detectFvgConfluenceMultiTF`
+  receives the own zones and passes the order blocks to `markObOverlap`.
+- **A tag lives at the top of its own rectangle** — `drawBoxTag` uses
+  `smcTagTop(topY, botY, th, contentTop, contentBottom)`: the chip sits at the top of the zone
+  it labels (`min(topY, botY) + 2`), with no vertical clamp and no collision stacking. If the
+  chip does not fit fully inside the visible panel it is **not drawn** (the box still is).
+  Clamping to the panel and pushing tags down on collision detached them from their zone on a
+  vertical pan and piled them on the border. Horizontal behaviour is unchanged: two-line wrap
+  and clamp to `contentRight`. `smcTagTop` is part of `SmcTagAnchorTest`.
 - **SMC tags anchor outside the candle, never on it** — `pointValuesToPixel` returns the pixel of
   the candle's **centre**, not its border. The zone box therefore used to stop at the centre and
   the candle stuck out half a body past it (it read as an extra painted strip), and the tag
@@ -385,7 +433,7 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   exceptions that keep their own geometry are the deliberate ones: the two-line live-price pill,
   the history-start chip (dinosaur icon), the `+` quick-order button, the two-line crosshair
   price/percent tag, the broker TP/SL/BE touch chips (they are buttons, sized in dp), and
-  `drawBoxTag` (SMC two-line with its collision pool).
+  `drawBoxTag` (SMC two-line, anchored to the top of its own rectangle).
 - **OB multi-TF** — the higher TFs (up to 5) are fetched when the OB layer is on, not only for
   the FVG. `detectObConfluenceMultiTF` looks for an order block of a higher TF that overlaps a
   live OB of the chart: the overlap is drawn as a grey band under the box (same idea as the FVG
