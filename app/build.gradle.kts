@@ -22,13 +22,13 @@ val coinStatsApiKey = localProperties.getProperty("COINSTATS_API_KEY", "")
 android {
     namespace = "com.defitracker.app"
     //noinspection OldTargetApi,ExpiredTargetSdkVersion
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.defitracker.app"
         minSdk = 26
         //noinspection OldTargetApi,ExpiredTargetSdkVersion
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 1
         versionName = "1.0"
 
