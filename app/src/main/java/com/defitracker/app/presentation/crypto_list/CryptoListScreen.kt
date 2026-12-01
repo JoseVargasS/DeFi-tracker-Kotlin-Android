@@ -191,440 +191,434 @@ fun CryptoListScreen(
         onRefresh = { viewModel.manualRefresh() }
     )
 
-    // Este Scaffold no dibuja topBar: el inset de la barra de estado ya lo aplico el
-    // topBar del Scaffold de MainActivity. Con el contentWindowInsets por defecto se
-    // reservaba otra vez y "My Pairs" arrancaba una altura de barra mas abajo.
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
-    ) { padding ->
-        LaunchedEffect(isSearchMode) {
-            if (isSearchMode) {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            }
+    // Sin Scaffold anidado: el de MainActivity ya aplica los insets de barra de estado
+    // y de navegacion, y un Scaffold propio sin topBar los reservaba por segunda vez
+    // ("My Pairs" arrancaba una altura de barra de estado mas abajo).
+    LaunchedEffect(isSearchMode) {
+        if (isSearchMode) {
+            focusRequester.requestFocus()
+            keyboardController?.show()
         }
+    }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .pullRefresh(pullRefreshState)
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "My Pairs",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        // campana con burbuja numerica montada encima del icono
-                        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            IconButton(onClick = { showAlerts = true }) {
-                                Icon(
-                                    imageVector = Icons.Default.Notifications,
-                                    contentDescription = "Alertas",
-                                    tint = Color.White
-                                )
-                            }
-                            if (alertsState.unread > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(androidx.compose.ui.Alignment.TopEnd)
-                                        .offset(x = (-4).dp, y = 4.dp)
-                                        .sizeIn(minWidth = 22.dp, minHeight = 22.dp)
-                                        .clip(CircleShape)
-                                        .background(AppRed)
-                                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                                    contentAlignment = androidx.compose.ui.Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (alertsState.unread > 99) "99+" else alertsState.unread.toString(),
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        lineHeight = 12.sp
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(onClick = {
-                            isSearchMode = !isSearchMode
-                            if (isSearchMode.not()) {
-                                searchQuery = ""
-                            }
-                        }) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pullRefresh(pullRefreshState)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "My Pairs",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    // campana con burbuja numerica montada encima del icono
+                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        IconButton(onClick = { showAlerts = true }) {
                             Icon(
-                                imageVector = if (isSearchMode) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = "Search",
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "Alertas",
                                 tint = Color.White
                             )
                         }
-                    }
-                }
-
-                if (state.error.isNotBlank()) {
-                    Text(
-                        text = state.error,
-                        color = AppGold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = isSearchMode,
-                    enter = fadeIn() + expandVertically(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .animateContentSize()
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search symbol (e.g. ETH/BTC)...", color = Color.Gray, fontSize = 14.sp) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                                .focusRequester(focusRequester),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                cursorColor = AppGreen,
-                                focusedBorderColor = AppGreen,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
-                        )
-
-                        AnimatedVisibility(
-                            visible = searchQuery.isNotBlank(),
-                            enter = fadeIn() + expandVertically(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Surface(
+                        if (alertsState.unread > 0) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 380.dp),
-                                color = CardBg,
-                                shape = RoundedCornerShape(8.dp),
-                                tonalElevation = 2.dp
+                                    .align(androidx.compose.ui.Alignment.TopEnd)
+                                    .offset(x = (-4).dp, y = 4.dp)
+                                    .sizeIn(minWidth = 22.dp, minHeight = 22.dp)
+                                    .clip(CircleShape)
+                                    .background(AppRed)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp),
+                                contentAlignment = androidx.compose.ui.Alignment.Center
                             ) {
-                                if (showSymbolError) {
-                                    Column(
-                                        modifier = Modifier.padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(state.symbolsError, color = Color.Gray, fontSize = 13.sp)
-                                        TextButton(onClick = { viewModel.retryLoadSymbols() }) {
-                                            Text("Retry", color = AppGreen, fontSize = 13.sp)
-                                        }
-                                    }
-                                } else {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                    // una fuente caida se avisa; el resto de brokers sigue usable
-                                    if (state.unavailableSources.isNotEmpty()) {
-                                        Text(
-                                            text = "${state.unavailableSources.joinToString()} no disponible(a) ahorita — jala la lista para reintentar",
-                                            color = AppGold,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                                        )
-                                    }
-                                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                                        items(
-                                            items = searchGroups,
-                                            key = { group -> group.key }
-                                        ) { group ->
-                                            SearchPairRow(
-                                                group = group,
-                                                trackedKeys = trackedKeys,
-                                                onPick = { entry ->
-                                                    viewModel.onAddPair(
-                                                        symbol = entry.symbol,
-                                                        baseAsset = entry.baseAsset,
-                                                        quoteAsset = entry.quoteAsset,
-                                                        source = entry.source ?: Brokers.BINANCE
-                                                    )
-                                                    isSearchMode = false
-                                                    searchQuery = ""
-                                                }
-                                            )
-                                        }
-                                    }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    if (visiblePairs.isEmpty() && !isSearchMode) {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search, 
-                                contentDescription = null, 
-                                modifier = Modifier.size(48.dp), 
-                                tint = Color.Gray.copy(alpha = 0.5f)
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text("No pairs tracked yet", color = Color.Gray)
-                            Text("Use search to add your first pair", color = Color.Gray, fontSize = 12.sp)
-                        }
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            // header estilo exchange, tap abre el desplegable de orden
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Box {
-                                    Text(
-                                        text = sortLabel,
-                                        color = Color.Gray,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.clickable { sortMenuOpen = true }
-                                    )
-                                    DropdownMenu(
-                                        expanded = sortMenuOpen,
-                                        onDismissRequest = { sortMenuOpen = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Por defecto") },
-                                            onClick = {
-                                                viewModel.setSortMode(SortMode.DEFAULT)
-                                                sortMenuOpen = false
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Mayor cambio 24h") },
-                                            onClick = {
-                                                viewModel.setSortMode(SortMode.CHG_DESC)
-                                                sortMenuOpen = false
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Mayor volumen") },
-                                            onClick = {
-                                                viewModel.setSortMode(SortMode.VOL_DESC)
-                                                sortMenuOpen = false
-                                            }
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = "Cambio 24h",
-                                    color = Color.Gray,
+                                    text = if (alertsState.unread > 99) "99+" else alertsState.unread.toString(),
+                                    color = Color.White,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold,
+                                    lineHeight = 12.sp
                                 )
                             }
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.weight(1f)
+                        }
+                    }
+                    IconButton(onClick = {
+                        isSearchMode = !isSearchMode
+                        if (isSearchMode.not()) {
+                            searchQuery = ""
+                        }
+                    }) {
+                        Icon(
+                            imageVector = if (isSearchMode) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = "Search",
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+
+            if (state.error.isNotBlank()) {
+                Text(
+                    text = state.error,
+                    color = AppGold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isSearchMode,
+                enter = fadeIn() + expandVertically(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .animateContentSize()
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search symbol (e.g. ETH/BTC)...", color = Color.Gray, fontSize = 14.sp) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .focusRequester(focusRequester),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = AppGreen,
+                            focusedBorderColor = AppGreen,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp)
+                    )
+
+                    AnimatedVisibility(
+                        visible = searchQuery.isNotBlank(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp),
+                            color = CardBg,
+                            shape = RoundedCornerShape(8.dp),
+                            tonalElevation = 2.dp
                         ) {
-                            items(
-                                items = displayPairs,
-                                key = { pair -> trackedKey(pair.symbol, pair.source) }
-                            ) { pair ->
-                                val key = trackedKey(pair.symbol, pair.source)
-                                val dragging = dragKey.value == key
-                                // fila con handle a la izquierda: unico punto de arrastre
-                                Row(
-                                    modifier = Modifier
-                                        .animateItemPlacement()
-                                        .graphicsLayer {
-                                            translationY = if (dragging) dragOffsetY.value else 0f
-                                        },
-                                    verticalAlignment = Alignment.CenterVertically
+                            if (showSymbolError) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // handle chiquito siempre visible, con long-press para no mover sin querer
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .width(30.dp)
-                                            .pointerInput(key, sortMode) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                                                    // en ordenado se pasa a Por defecto con lo visible como base
-                                                    if (sortMode != SortMode.DEFAULT) {
-                                                        viewModel.setSortMode(SortMode.DEFAULT)
-                                                    }
-                                                    dragKey.value = key
-                                                    localOrder.value = displayPairsRef.value
-                                                    dragOffsetY.value = 0f
-                                                    val vi = listState.layoutInfo.visibleItemsInfo
-                                                        .find { it.key == key }
-                                                    fingerY.value = (vi?.offset ?: 0) + (vi?.size ?: 0) / 2f
-                                                },
-                                                onDragEnd = {
-                                                    stopAutoScroll()
-                                                    lastDropAt = System.currentTimeMillis()
-                                                    localOrder.value?.let { ordered ->
-                                                        viewModel.savePairOrder(ordered.map { trackedKey(it.symbol, it.source) })
-                                                    }
-                                                    dragKey.value = null
-                                                    dragOffsetY.value = 0f
-                                                    localOrder.value = null
-                                                },
-                                                onDragCancel = {
-                                                    stopAutoScroll()
-                                                    dragKey.value = null
-                                                    dragOffsetY.value = 0f
-                                                    localOrder.value = null
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    fingerY.value += dragAmount.y
-                                                    val info = listState.layoutInfo
-                                                    val slots = info.visibleItemsInfo.sortedBy { it.index }
-                                                    if (slots.isEmpty()) return@detectDragGesturesAfterLongPress
-                                                    // reancla al slot actual: compensa swaps y autoscroll
-                                                    val slot = slots.find { it.key == dragKey.value }
-                                                    if (slot != null) {
-                                                        dragOffsetY.value = fingerY.value - (slot.offset + slot.size / 2f)
-                                                    } else {
-                                                        dragOffsetY.value += dragAmount.y
-                                                    }
-                                                    val current = localOrder.value?.toMutableList()
-                                                        ?: return@detectDragGesturesAfterLongPress
-                                                    val dragId = dragKey.value ?: return@detectDragGesturesAfterLongPress
-                                                    val from = current.indexOfFirst { trackedKey(it.symbol, it.source) == dragId }
-                                                    if (from < 0) return@detectDragGesturesAfterLongPress
-                                                    // destino por posicion real del dedo, sin asumir altos
-                                                    var target = slots.last().index.coerceIn(0, current.size - 1)
-                                                    for (vi in slots) {
-                                                        if (fingerY.value < vi.offset + vi.size / 2f) {
-                                                            target = vi.index.coerceIn(0, current.size - 1)
-                                                            break
-                                                        }
-                                                    }
-                                                    if (target != from) {
-                                                        val lo = minOf(from, target)
-                                                        val hi = maxOf(from, target)
-                                                        var dist = 0f
-                                                        for (vi in slots) {
-                                                            if (vi.key != dragId && vi.index in (lo + 1)..hi) dist += vi.size
-                                                        }
-                                                        if (dist <= 0f) dist = kotlin.math.abs(target - from) * 180f
-                                                        val item = current.removeAt(from)
-                                                        current.add(target, item)
-                                                        localOrder.value = current
-                                                        // descuenta lo cruzado con altos reales
-                                                        dragOffsetY.value += if (target > from) -dist else dist
-                                                    }
-                                                    // autoscroll en bordes con un solo job vivo
-                                                    val vi = info.visibleItemsInfo.find { it.key == dragId }
-                                                    val center = (vi?.offset ?: 0) + dragOffsetY.value + (vi?.size ?: 0) / 2
-                                                    val viewportH = info.viewportEndOffset - info.viewportStartOffset
-                                                    val dir = when {
-                                                        center < 120 -> -1f
-                                                        center > viewportH - 120 -> 1f
-                                                        else -> 0f
-                                                    }
-                                                    if (dir == 0f) {
-                                                        stopAutoScroll()
-                                                    } else if (autoScrollJob?.isActive != true) {
-                                                        autoScrollJob = scope.launch {
-                                                            // con pausa de frame: sin delay saturaba el hilo y ANR
-                                                            while (true) {
-                                                                var moved = 0f
-                                                                listState.scroll { moved = scrollBy(24f * dir) }
-                                                                // la lista se movio sola: el item sigue al dedo
-                                                                if (moved != 0f) dragOffsetY.value += moved
-                                                                delay(16)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            )
+                                    Text(state.symbolsError, color = Color.Gray, fontSize = 13.sp)
+                                    TextButton(onClick = { viewModel.retryLoadSymbols() }) {
+                                        Text("Retry", color = AppGreen, fontSize = 13.sp)
+                                    }
+                                }
+                            } else {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                // una fuente caida se avisa; el resto de brokers sigue usable
+                                if (state.unavailableSources.isNotEmpty()) {
+                                    Text(
+                                        text = "${state.unavailableSources.joinToString()} no disponible(a) ahorita — jala la lista para reintentar",
+                                        color = AppGold,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                                    )
+                                }
+                                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                    items(
+                                        items = searchGroups,
+                                        key = { group -> group.key }
+                                    ) { group ->
+                                        SearchPairRow(
+                                            group = group,
+                                            trackedKeys = trackedKeys,
+                                            onPick = { entry ->
+                                                viewModel.onAddPair(
+                                                    symbol = entry.symbol,
+                                                    baseAsset = entry.baseAsset,
+                                                    quoteAsset = entry.quoteAsset,
+                                                    source = entry.source ?: Brokers.BINANCE
+                                                )
+                                                isSearchMode = false
+                                                searchQuery = ""
                                             }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DragHandle,
-                                                contentDescription = "Reordenar",
-                                                tint = Color.Gray,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        CryptoPairItem(
-                                        pair = pair,
-                                        sparkline = sparklinesState.value[key] ?: emptyList(),
-                                        extended = viewModel.dayExt.value[key] ?: false,
-                                        onClick = {
-                                            if (System.currentTimeMillis() - lastDropAt < 300L) return@CryptoPairItem
-                                            // semilla numerica (sin comas): el header del chart pinta al instante
-                                            val seed = DetailSeed(
-                                                price = pair.price.filter { it.isDigit() || it == '.' },
-                                                pct = pair.priceChangePercent.filter { it.isDigit() || it == '.' || it == '-' },
-                                                pos = pair.isPositive,
-                                                vol = (volumesState.value[key] ?: 0.0).toString()
-                                            )
-                                            onNavigateToDetail(pair.symbol, pair.source, "", seed)
-                                        },
-                                        onDelete = {
-                                            // la copia local del drag puede quedarse con el par
-                                            // borrado en pantalla: se suelta antes de borrar
-                                            localOrder.value = null
-                                            viewModel.onRemovePair(pair.symbol, pair.source)
-                                        }
                                         )
                                     }
                                 }
-                                Divider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                                }
                             }
-                        }
                         }
                     }
                 }
             }
-            // modal bottom con las notis, tap abre la grafica en ese TF
-            if (showAlerts) {
-                AlertsBottomSheet(
-                    onDismiss = { showAlerts = false },
-                    onOpenAlert = { symbol, source, interval ->
-                        showAlerts = false
-                        onNavigateToDetail(symbol, source, interval, null)
+            
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (visiblePairs.isEmpty() && !isSearchMode) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search, 
+                            contentDescription = null, 
+                            modifier = Modifier.size(48.dp), 
+                            tint = Color.Gray.copy(alpha = 0.5f)
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text("No pairs tracked yet", color = Color.Gray)
+                        Text("Use search to add your first pair", color = Color.Gray, fontSize = 12.sp)
                     }
-                )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // header estilo exchange, tap abre el desplegable de orden
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Box {
+                                Text(
+                                    text = sortLabel,
+                                    color = Color.Gray,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable { sortMenuOpen = true }
+                                )
+                                DropdownMenu(
+                                    expanded = sortMenuOpen,
+                                    onDismissRequest = { sortMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Por defecto") },
+                                        onClick = {
+                                            viewModel.setSortMode(SortMode.DEFAULT)
+                                            sortMenuOpen = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Mayor cambio 24h") },
+                                        onClick = {
+                                            viewModel.setSortMode(SortMode.CHG_DESC)
+                                            sortMenuOpen = false
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Mayor volumen") },
+                                        onClick = {
+                                            viewModel.setSortMode(SortMode.VOL_DESC)
+                                            sortMenuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Cambio 24h",
+                                color = Color.Gray,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(
+                            items = displayPairs,
+                            key = { pair -> trackedKey(pair.symbol, pair.source) }
+                        ) { pair ->
+                            val key = trackedKey(pair.symbol, pair.source)
+                            val dragging = dragKey.value == key
+                            // fila con handle a la izquierda: unico punto de arrastre
+                            Row(
+                                modifier = Modifier
+                                    .animateItemPlacement()
+                                    .graphicsLayer {
+                                        translationY = if (dragging) dragOffsetY.value else 0f
+                                    },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // handle chiquito siempre visible, con long-press para no mover sin querer
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .width(30.dp)
+                                        .pointerInput(key, sortMode) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                                // en ordenado se pasa a Por defecto con lo visible como base
+                                                if (sortMode != SortMode.DEFAULT) {
+                                                    viewModel.setSortMode(SortMode.DEFAULT)
+                                                }
+                                                dragKey.value = key
+                                                localOrder.value = displayPairsRef.value
+                                                dragOffsetY.value = 0f
+                                                val vi = listState.layoutInfo.visibleItemsInfo
+                                                    .find { it.key == key }
+                                                fingerY.value = (vi?.offset ?: 0) + (vi?.size ?: 0) / 2f
+                                            },
+                                            onDragEnd = {
+                                                stopAutoScroll()
+                                                lastDropAt = System.currentTimeMillis()
+                                                localOrder.value?.let { ordered ->
+                                                    viewModel.savePairOrder(ordered.map { trackedKey(it.symbol, it.source) })
+                                                }
+                                                dragKey.value = null
+                                                dragOffsetY.value = 0f
+                                                localOrder.value = null
+                                            },
+                                            onDragCancel = {
+                                                stopAutoScroll()
+                                                dragKey.value = null
+                                                dragOffsetY.value = 0f
+                                                localOrder.value = null
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                fingerY.value += dragAmount.y
+                                                val info = listState.layoutInfo
+                                                val slots = info.visibleItemsInfo.sortedBy { it.index }
+                                                if (slots.isEmpty()) return@detectDragGesturesAfterLongPress
+                                                // reancla al slot actual: compensa swaps y autoscroll
+                                                val slot = slots.find { it.key == dragKey.value }
+                                                if (slot != null) {
+                                                    dragOffsetY.value = fingerY.value - (slot.offset + slot.size / 2f)
+                                                } else {
+                                                    dragOffsetY.value += dragAmount.y
+                                                }
+                                                val current = localOrder.value?.toMutableList()
+                                                    ?: return@detectDragGesturesAfterLongPress
+                                                val dragId = dragKey.value ?: return@detectDragGesturesAfterLongPress
+                                                val from = current.indexOfFirst { trackedKey(it.symbol, it.source) == dragId }
+                                                if (from < 0) return@detectDragGesturesAfterLongPress
+                                                // destino por posicion real del dedo, sin asumir altos
+                                                var target = slots.last().index.coerceIn(0, current.size - 1)
+                                                for (vi in slots) {
+                                                    if (fingerY.value < vi.offset + vi.size / 2f) {
+                                                        target = vi.index.coerceIn(0, current.size - 1)
+                                                        break
+                                                    }
+                                                }
+                                                if (target != from) {
+                                                    val lo = minOf(from, target)
+                                                    val hi = maxOf(from, target)
+                                                    var dist = 0f
+                                                    for (vi in slots) {
+                                                        if (vi.key != dragId && vi.index in (lo + 1)..hi) dist += vi.size
+                                                    }
+                                                    if (dist <= 0f) dist = kotlin.math.abs(target - from) * 180f
+                                                    val item = current.removeAt(from)
+                                                    current.add(target, item)
+                                                    localOrder.value = current
+                                                    // descuenta lo cruzado con altos reales
+                                                    dragOffsetY.value += if (target > from) -dist else dist
+                                                }
+                                                // autoscroll en bordes con un solo job vivo
+                                                val vi = info.visibleItemsInfo.find { it.key == dragId }
+                                                val center = (vi?.offset ?: 0) + dragOffsetY.value + (vi?.size ?: 0) / 2
+                                                val viewportH = info.viewportEndOffset - info.viewportStartOffset
+                                                val dir = when {
+                                                    center < 120 -> -1f
+                                                    center > viewportH - 120 -> 1f
+                                                    else -> 0f
+                                                }
+                                                if (dir == 0f) {
+                                                    stopAutoScroll()
+                                                } else if (autoScrollJob?.isActive != true) {
+                                                    autoScrollJob = scope.launch {
+                                                        // con pausa de frame: sin delay saturaba el hilo y ANR
+                                                        while (true) {
+                                                            var moved = 0f
+                                                            listState.scroll { moved = scrollBy(24f * dir) }
+                                                            // la lista se movio sola: el item sigue al dedo
+                                                            if (moved != 0f) dragOffsetY.value += moved
+                                                            delay(16)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.DragHandle,
+                                            contentDescription = "Reordenar",
+                                            tint = Color.Gray,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    CryptoPairItem(
+                                    pair = pair,
+                                    sparkline = sparklinesState.value[key] ?: emptyList(),
+                                    extended = viewModel.dayExt.value[key] ?: false,
+                                    onClick = {
+                                        if (System.currentTimeMillis() - lastDropAt < 300L) return@CryptoPairItem
+                                        // semilla numerica (sin comas): el header del chart pinta al instante
+                                        val seed = DetailSeed(
+                                            price = pair.price.filter { it.isDigit() || it == '.' },
+                                            pct = pair.priceChangePercent.filter { it.isDigit() || it == '.' || it == '-' },
+                                            pos = pair.isPositive,
+                                            vol = (volumesState.value[key] ?: 0.0).toString()
+                                        )
+                                        onNavigateToDetail(pair.symbol, pair.source, "", seed)
+                                    },
+                                    onDelete = {
+                                        // la copia local del drag puede quedarse con el par
+                                        // borrado en pantalla: se suelta antes de borrar
+                                        localOrder.value = null
+                                        viewModel.onRemovePair(pair.symbol, pair.source)
+                                    }
+                                    )
+                                }
+                            }
+                            Divider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                        }
+                    }
+                    }
+                }
             }
-            // indicador estandar: baja con tu dedo, al soltar pasado el punto recarga
-            PullRefreshIndicator(
-                refreshing = manualRefreshing,
-                state = pullRefreshState,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
-                backgroundColor = CardBg,
-                contentColor = AppGreen
+        }
+        // modal bottom con las notis, tap abre la grafica en ese TF
+        if (showAlerts) {
+            AlertsBottomSheet(
+                onDismiss = { showAlerts = false },
+                onOpenAlert = { symbol, source, interval ->
+                    showAlerts = false
+                    onNavigateToDetail(symbol, source, interval, null)
+                }
             )
         }
+        // indicador estandar: baja con tu dedo, al soltar pasado el punto recarga
+        PullRefreshIndicator(
+            refreshing = manualRefreshing,
+            state = pullRefreshState,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
+            backgroundColor = CardBg,
+            contentColor = AppGreen
+        )
     }
 }
 

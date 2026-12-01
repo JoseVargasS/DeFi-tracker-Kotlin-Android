@@ -118,18 +118,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // El detalle y el Trading Zone dibujan su propio topBar (con su
-                // statusBarsPadding): el inset superior es suyo. Cuando este Scaffold no
-                // pinta topBar pero igual empujaba el contenido systemBars, el inset se
-                // contaba dos veces y quedaba una franja muerta sobre la cabecera.
-                val scaffoldInsets = if (showMainChrome) {
-                    ScaffoldDefaults.contentWindowInsets
-                } else {
-                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                }
+                // Dueno unico del inset de la barra de estado: la pantalla que pinta el topBar.
+                // El detalle lo pinta con su propio statusBarsPadding (CryptoDetailScreen),
+                // asi que este Scaffold NO debe volver a pasarselo o el inset se cuenta
+                // dos veces y queda una franja muerta sobre la cabecera del chart. El
+                // resto de rutas (Pairs, Wallet, History, Trading Zone) no tiene topBar
+                // propio: el inset se queda aqui, que es donde debe estar.
+                val childOwnsTopInset =
+                    currentDestination?.route?.startsWith("crypto_detail/") == true
 
                 Scaffold(
-                    contentWindowInsets = scaffoldInsets,
+                    contentWindowInsets = if (childOwnsTopInset) {
+                        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                    } else {
+                        ScaffoldDefaults.contentWindowInsets
+                    },
                     topBar = {
                         if (showMainChrome && currentDestination?.route != Screen.Trade.route) {
                             CenterAlignedTopAppBar(
