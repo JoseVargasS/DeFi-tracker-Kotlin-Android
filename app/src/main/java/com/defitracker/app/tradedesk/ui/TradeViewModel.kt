@@ -83,6 +83,18 @@ class TradeViewModel @Inject constructor(
     fun reverse(position: TradePosition) = session.reverse(position)
     fun sendBatch(items: List<TradeBatchController.Item>) = session.sendBatch(items)
 
+    // Modo de margen vigente del broker para el par (solo lectura). La hoja de
+    // orden rapida lo muestra en la confirmacion; null = lo aplica por orden
+    // (MEXC) o no se pudo leer.
+    suspend fun marginMode(broker: String, symbol: String): String? =
+        try {
+            gateway.marginMode(broker, symbol)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
     // M5: import del PC.
     fun importar(texto: String): String = session.importar(texto)
     fun updateCard(cardId: String, leverage: String, marginMode: String, sizeMode: String) =

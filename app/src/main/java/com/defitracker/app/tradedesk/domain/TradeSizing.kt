@@ -62,6 +62,25 @@ object TradeSizing {
             .stripTrailingZeros()
             .toPlainString()
 
+    // Precio de liquidacion ESTIMADO con margen aislado:
+    // LONG = entrada * (1 - 1/apal + mantenimiento), SHORT al reves.
+    // En cruzado depende del saldo libre y del resto de posiciones, asi que no
+    // se puede estimar sin preguntarle al broker: devuelve null.
+    // `mmr` es la tasa de mantenimiento generica (0,5 %); cada broker publica
+    // la suya por par y el numero real sale de ahi. (V) docs/TRADE_DESK.md §3
+    fun liquidation(
+        entry: Double,
+        long: Boolean,
+        leverage: Int,
+        crossed: Boolean,
+        mmr: Double = 0.005
+    ): Double? {
+        if (crossed || entry <= 0.0 || leverage < 1) return null
+        val porApalancamiento = 1.0 / leverage
+        val crudo = if (long) 1 - porApalancamiento + mmr else 1 + porApalancamiento - mmr
+        return entry * crudo
+    }
+
     // Texto decimal con los decimales del contrato (precio): "68000.00".
     fun priceText(value: Double, scale: Int): String =
         BigDecimal.valueOf(value)

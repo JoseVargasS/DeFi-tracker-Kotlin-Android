@@ -102,4 +102,23 @@ class TradeQuickOrderTest {
         )
         assertTrue(items.isEmpty())
     }
+
+    @Test fun `modo de margen se traduce al valor de cada broker`() {
+        assertEquals(1, TradeMarginModes.openType("Aislado"))
+        assertEquals(2, TradeMarginModes.openType("Cruzado"))
+        assertEquals("ISOLATION", TradeMarginModes.bitunix("Aislado"))
+        assertEquals("CROSS", TradeMarginModes.bitunix("Cruzado"))
+        assertEquals("ISOLATED", TradeMarginModes.bingx("Aislado"))
+        assertEquals("CROSSED", TradeMarginModes.bingx("Cruzado"))
+    }
+
+    @Test fun `modo de margen del broker vuelve al texto de la UI`() {
+        assertEquals("Aislado", TradeMarginModes.fromBitunix("ISOLATION"))
+        assertEquals("Cruzado", TradeMarginModes.fromBitunix("cross"))
+        assertEquals("Aislado", TradeMarginModes.fromBingx("ISOLATED"))
+        assertEquals("Cruzado", TradeMarginModes.fromBingx("crossed"))
+        // un valor raro nunca deja la UI en un estado sin seleccion
+        assertEquals("Aislado", TradeMarginModes.fromBitunix(""))
+        assertEquals("Aislado", TradeMarginModes.fromBingx("SEPARATE_ISOLATED"))
+    }
 }

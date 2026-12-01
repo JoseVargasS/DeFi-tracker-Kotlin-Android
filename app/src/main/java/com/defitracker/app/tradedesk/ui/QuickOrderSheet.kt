@@ -40,6 +40,7 @@ import com.defitracker.app.ui.theme.AppRed
 import com.defitracker.app.ui.theme.InputBg
 import com.defitracker.app.ui.theme.SheetBg
 import com.defitracker.app.ui.theme.TextGray
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 // La pantalla de detalle no necesita saber cómo se navega a la mesa.
@@ -87,6 +88,10 @@ fun QuickOrderSheet(
     val dryRun by viewModel.state.dryRun.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val onOpenTradeDesk = LocalOpenTradeDesk.current
+    val scope = rememberCoroutineScope()
+    // modo vigente por broker: solo para la confirmacion (lectura)
+    var modosVigentes by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
+    var consultandoModo by remember { mutableStateOf(false) }
 
     val selectedOrder = brokers.filter { it in selected }
     val marginValue = TradeForms.parseNumber(margin) ?: 0.0
@@ -95,16 +100,9 @@ fun QuickOrderSheet(
     val limitValue = TradeForms.parseNumber(limitText) ?: 0.0
     // en limite manda el precio del campo; en mercado, el de referencia
     val orderPrice = if (tipo == "Límite") limitValue else price
-    // solo MEXC manda el modo de margen: BingX va aislado fijo y Bitunix usa el
-// modo configurado en el broker, asi que el segmento se habilita con MEXC en
-    // la seleccion y avisa cuando ademas hay otros brokers
-    val otrosBrokers = selectedOrder.any { it != TradeBrokers.MEXC }
-    val marginModeEditable = TradeBrokers.MEXC in selectedOrder
-    val marginModeNote = when {
-        marginModeEditable && otrosBrokers -> "Se aplica a MEXC; Bitunix/BingX usan el modo del broker"
-        !marginModeEditable -> "Bitunix/BingX usan el modo del broker"
-        else -> ""
-    }
+    // el modo elegido se aplica en los tres: MEXC lo lleva en la orden y
+    // Bitunix/BingX lo cambian en la cuenta antes de abrir (si difiere)
+    val marginModeEditable = selectedOrder.isNotEmpty()
 
     // una linea por broker: cuanto sale y si se puede mandar
     val previews = selectedOrder.associateWith { broker ->
@@ -140,6 +138,33 @@ fun QuickOrderSheet(
         marginMode = marginMode,
         limitPrice = if (tipo == "Límite") limitValue else null
     )
+
+    // Abre la confirmacion y, si es REAL, lee el modo vigente de cada broker
+    // para decir si el lote va a cambiarlo. En DRY-RUN no se toca la cuenta.
+    fun confirmar(side: String) {
+        buildItems(side).takeIf { it.isNotEmpty() }?.let { items ->
+            confirm = side to items
+            modosVigentes = emptyMap()
+            consultandoModo = !dryRun
+            if (!dryRun) {
+                scope.launch {
+                    modosVigentes = leerModosVigentes(viewModel, items)
+                    consultandoModo = false
+                }
+            }
+        }
+    }
+
+    fun modoDe(broker: String): String {
+        if (broker == TradeBrokers.MEXC) return "$marginMode (en la orden)"
+        if (dryRun) return "$marginMode (simulado, no toca la cuenta)"
+        if (consultandoModo) return "$marginMode (consultando modo vigente…)"
+        return when (val actual = modosVigentes[broker]) {
+            null -> "$marginMode (no se pudo leer el vigente)"
+            marginMode -> "$marginMode (sin cambio)"
+            else -> "$marginMode (cambia desde $actual)"
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -215,7 +240,8 @@ fun QuickOrderSheet(
                                 marginMode = "Cruzado"; prefs.edit().putString("margin_mode", "Cruzado").apply()
                             }, marginModeEditable)
                         ),
-                        columns = 2
+                        columns = 2,
+                        activeBg = AppGold.copy(alpha = 0.18f)
                     )
                 }
                 Column(Modifier.weight(1f)) {
@@ -228,11 +254,11 @@ fun QuickOrderSheet(
                                 if (limitText.isBlank()) limitText = plainPrice(price)
                             })
                         ),
-                        columns = 2
+                        columns = 2,
+                        activeBg = AppGold.copy(alpha = 0.18f)
                     )
                 }
             }
-            if (marginModeNote.isNotEmpty()) Text(marginModeNote, color = TextGray, fontSize = 9.sp)
             if (tipo == "Límite") {
                 QuickNumberField("Precio límite", limitText, { limitText = it }, Modifier.fillMaxWidth(), "")
             }
@@ -251,13 +277,13 @@ fun QuickOrderSheet(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { buildItems("LONG").takeIf { it.isNotEmpty() }?.let { confirm = "LONG" to it } },
+                    onClick = { confirmar("LONG") },
                     enabled = puedeEnviar && !isBusy,
                     modifier = Modifier.weight(1f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = AppGreen),
                     shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)
                 ) { Text("LONG", fontWeight = FontWeight.Bold) }
                 Button(
-                    onClick = { buildItems("SHORT").takeIf { it.isNotEmpty() }?.let { confirm = "SHORT" to it } },
+                    onClick = { confirmar("SHORT") },
                     enabled = puedeEnviar && !isBusy,
                     modifier = Modifier.weight(1f).height(40.dp), colors = ButtonDefaults.buttonColors(containerColor = AppRed),
                     shape = RoundedCornerShape(8.dp), contentPadding = PaddingValues(0.dp)
@@ -275,12 +301,25 @@ fun QuickOrderSheet(
                 add("Lado" to side)
                 add("Margen" to "${TradeFormat.usdt(marginValue)} USDT · ${levValue}x")
                 add("Tipo" to if (tipo == "Límite") "Límite · ${plainPrice(orderPrice)}" else "Mercado")
-                if (selectedOrder.contains(TradeBrokers.MEXC)) add("Modo" to marginMode)
+                // liquidacion estimada: el cruzado depende del saldo de la cuenta
+                val liq = TradeSizing.liquidation(
+                    entry = orderPrice,
+                    long = side == "LONG",
+                    leverage = levValue,
+                    crossed = marginMode == "Cruzado"
+                )
+                add(
+                    "Liquidación" to if (liq != null) "${TradeFormat.price(liq)} (estimado, aislado)"
+                    else "— (cruzado: depende de tu saldo)"
+                )
                 items.forEach { item ->
                     val p = previews[item.exchange]
                     val cantidad = p?.quantity ?: "—"
                     val unidad = p?.unit ?: ""
-                    add(TradeBrokers.title(item.exchange) to "${item.symbol} · $cantidad $unidad")
+                    add(
+                        TradeBrokers.title(item.exchange) to
+                            "${item.symbol} · $cantidad $unidad · ${modoDe(item.exchange)}"
+                    )
                 }
             },
             warning = if (dryRun) "DRY-RUN: se simula, no se envía al broker." else "ESTO ES REAL: la orden se enviará al broker.",
@@ -333,7 +372,14 @@ private fun QuickNumberField(label: String, value: String, onChange: (String) ->
                 height = 34.dp
             )
             if (suffix.isNotEmpty()) {
-                Text(suffix, color = TextGray, fontSize = 11.sp)
+                // el signo de multiplicacion de verdad: una "x" gris no se lee
+                // como apalancamiento
+                Text(
+                    if (suffix == "x") "×" else suffix,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -390,6 +436,20 @@ private fun quantityPreview(broker: String, contract: MarketContract?, notional:
 private fun quantityUnit(broker: String, contract: MarketContract?): String = when (broker) {
     TradeBrokers.MEXC -> "contratos"
     else -> contract?.baseCoin?.ifBlank { "monedas" } ?: "monedas"
+}
+
+// Modo vigente de cada broker para la confirmacion. MEXC no tiene modo de
+// cuenta (lo lleva la orden) y se omite.
+private suspend fun leerModosVigentes(
+    viewModel: TradeViewModel,
+    items: List<QuickOrderItem>
+): Map<String, String?> {
+    val out = mutableMapOf<String, String?>()
+    for (item in items.distinctBy { it.exchange }) {
+        if (item.exchange == TradeBrokers.MEXC) continue
+        out[item.exchange] = viewModel.marginMode(item.exchange, item.symbol)
+    }
+    return out
 }
 
 // valor guardado que sirve; si quedó vacío o ilegible, cae al default

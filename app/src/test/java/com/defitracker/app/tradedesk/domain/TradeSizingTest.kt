@@ -2,6 +2,7 @@ package com.defitracker.app.tradedesk.domain
 
 import com.defitracker.app.tradedesk.domain.model.MarketContract
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -71,5 +72,28 @@ class TradeSizingTest {
         assertEquals("1", TradeSizing.decimalText(1.0, 8))
         assertEquals("0.00001", TradeSizing.decimalText(0.00001, 8))
         assertEquals("68000.12", TradeSizing.priceText(68000.123, 2))
+    }
+
+    // ---------------------------------------------------------- liquidacion
+    @Test
+    fun `la liquidacion aislada baja en long y sube en short`() {
+        // 100 a 10x: 100 * (1 - 1/10 + 0,005) = 90,5
+        assertEquals(90.5, TradeSizing.liquidation(100.0, long = true, leverage = 10, crossed = false)!!, 1e-9)
+        // 100 * (1 + 0,1 - 0,005) = 109,5
+        assertEquals(109.5, TradeSizing.liquidation(100.0, long = false, leverage = 10, crossed = false)!!, 1e-9)
+    }
+
+    @Test
+    fun `mas apalancamiento acerca la liquidacion a la entrada`() {
+        val largo10 = TradeSizing.liquidation(100.0, true, 10, false)!!
+        val largo100 = TradeSizing.liquidation(100.0, true, 100, false)!!
+        assertTrue(largo100 > largo10)
+    }
+
+    @Test
+    fun `en cruzado no se puede estimar la liquidacion`() {
+        assertNull(TradeSizing.liquidation(100.0, true, 10, crossed = true))
+        assertNull(TradeSizing.liquidation(0.0, true, 10, crossed = false))
+        assertNull(TradeSizing.liquidation(100.0, true, 0, crossed = false))
     }
 }

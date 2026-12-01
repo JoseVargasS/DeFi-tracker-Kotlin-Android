@@ -38,7 +38,11 @@ data class PillOption(
 @Composable
 fun PillGrid(
     options: List<PillOption>,
-    columns: Int = 4
+    columns: Int = 4,
+    // fondo del pill activo. Transparente en el resto de la app (solo borde);
+    // la orden rapida pasa uno dorado porque ahi el seleccionado se confundia
+    // con el de al lado.
+    activeBg: Color = Color.Transparent
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.chunked(columns.coerceAtLeast(1)).forEach { row ->
@@ -54,7 +58,7 @@ fun PillGrid(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (activo) Color.Transparent else CardBg)
+                            .background(if (activo) activeBg else CardBg)
                             .border(
                                 0.5.dp,
                                 if (activo) Color.White else Color.Transparent,
