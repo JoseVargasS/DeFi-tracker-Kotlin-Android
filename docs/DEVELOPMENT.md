@@ -36,6 +36,14 @@ Unit tests run on the JVM **without Robolectric and without `returnDefaultValues
 `Uri`, `Settings` and `Context` throw. Keep decision logic in pure Kotlin if it has to
 be tested — that is why the cache keys and the staleness guards are plain functions.
 
+## CI: manual, a proposito
+
+`.github/workflows/android.yml` corre `:app:testDebugUnitTest` + `:app:assembleDebug`
+solo en **pull request** y en **`workflow_dispatch`** (manual). **No corre en push**:
+esta politica commitea directo a la rama por defecto, asi que el pipeline no se dispara
+solo. Para correrlo: GitHub -> pestaña **Actions** -> workflow de Android -> **Run
+workflow**. No agregues trigger de `push` sin consultarlo: duplicaria cada build local.
+
 ---
 
 ## 2. Install and launch on a device
