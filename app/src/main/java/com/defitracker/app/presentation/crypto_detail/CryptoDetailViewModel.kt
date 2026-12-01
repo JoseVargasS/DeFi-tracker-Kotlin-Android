@@ -30,14 +30,6 @@ import javax.inject.Inject
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-// semilla de la lista (precio/%/vol ya en mano): pinta el header al instante,
-// el detalle fresco la reemplaza al llegar. H/L arranca en el precio.
-data class DetailSeed(
-    val price: String = "",
-    val pct: String = "",
-    val pos: Boolean = true,
-    val vol: String = ""
-)
 
 @HiltViewModel
 class CryptoDetailViewModel @Inject constructor(    private val repository: CryptoRepositoryImpl,
@@ -2047,121 +2039,6 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
 
 }
 
-data class CryptoDetailState(
-    val symbol: String = "",
-    val source: String = "Binance",
-    val detail: PairDetail? = null,
-    val candles: List<CandleData> = emptyList(),
-    val bbUpper: List<Pair<Long, Double>> = emptyList(),
-    val bbMiddle: List<Pair<Long, Double>> = emptyList(),
-    val bbLower: List<Pair<Long, Double>> = emptyList(),
-    val stochK: List<Pair<Long, Double>> = emptyList(),
-    val stochD: List<Pair<Long, Double>> = emptyList(),
-    val maLines: Map<String, List<Pair<Long, Double>>> = emptyMap(),
-    val rsi: List<Pair<Long, Double>> = emptyList(),
-    val rsiMa: List<Pair<Long, Double>> = emptyList(),
-    val macdDif: List<Pair<Long, Double>> = emptyList(),
-    val macdDea: List<Pair<Long, Double>> = emptyList(),
-    val macdHist: List<Pair<Long, Double>> = emptyList(),
-    val takerBuy: List<Pair<Long, Double>> = emptyList(),
-    val takerSell: List<Pair<Long, Double>> = emptyList(),
-    val volDelta: List<Pair<Long, Double>> = emptyList(),
-    val takerRevision: Int = 0,
-    val smc: SmcData = SmcData(),
-    val rsiDiv: List<RsiDiv> = emptyList(),
-    val selectedInterval: String = "15m",
-    val daySubDollar: Boolean = false,
-    val isLoading: Boolean = false,
-    val error: String = "",
-    // historia vieja pegada a la izquierda: cuantas velas y cuantas veces (seq)
-    val prependedCount: Int = 0,
-    val prependSeq: Int = 0,
-    // ya no hay velas mas atras: el chart marca la primera
-    val historyExhausted: Boolean = false
-)
 
-// Bitunix no publica la vela en curso (solo las cerradas). Sin el bucket vivo el tick
-// la toma por cerrada: syncTail cada 2s y full reload cada 3 cierres, o sea el chart
-// recargandose solo. Se sintetiza plana y el tick la forma con el precio del socket.
-// Binance/MEXC/BingX ya la traen, asi que ahi es no-op.
-internal fun List<CandleData>.withLiveCandle(
-    interval: String,
-    nowMs: Long = System.currentTimeMillis()
-): List<CandleData> {
-    val last = lastOrNull() ?: return this
-    val dur = candleDurationMs(interval)
-    if (dur <= 0L) return this
-    val bucket = when {
-        // el mes no tiene duracion fija: primer dia del mes UTC, igual que el exchange
-        interval == "1mo" -> monthStartUtc(nowMs)
-        // solo series alineadas a la duracion: se avanza en pasos del mismo bucket
-        // (asi la vela sintetica conserva la fase de la serie, 1w incluido)
-        getOrNull(size - 2)?.let { last.time - it.time == dur } == true ->
-            last.time + (nowMs - last.time) / dur * dur
-        else -> return this
-    }
-    if (bucket <= last.time) return this
-    return this + CandleData(bucket, last.close, last.close, last.close, last.close)
-}
 
-// vela en curso ya formada para el primer pintado: con el bucket real del socket
-// (Bitunix) o, si no hay, con el precio que ya tenemos. Antes solo la armaba el tick
-// de 2s, asi que al entrar a un TF se veia nacer un palito plano.
-internal fun List<CandleData>.withFormedLiveCandle(
-    interval: String,
-    price: Double,
-    bucket: LiveBucket?,
-    nowMs: Long = System.currentTimeMillis()
-): List<CandleData> {
-    val live = withLiveCandle(interval, nowMs)
-    val last = live.lastOrNull() ?: return live
-    // Solo se forma la vela EN CURSO. Si la ultima de la serie esta cerrada
-    // (serie con huecos, el exchange aun no publico el bucket o el socket viene
-    // viejo), escribirle el precio le corrompe el close/high/low de una vela ya
-    // cerrada: se devuelve la serie tal cual.
-    if (last.time != Timeframes.bucketStartMs(interval, nowMs)) return live
-    if (bucket != null && bucket.startMs == last.time) {
-        // el open real solo se conoce si el socket alcanzo el inicio del bucket
-        val open = if (bucket.firstTradeMs - bucket.startMs <= 3_000L) {
-            bucket.open
-        } else {
-            live.getOrNull(live.size - 2)?.close ?: last.open
-        }
-        val close = if (price > 0.0) price else bucket.close
-        return live.dropLast(1) + last.copy(
-            open = open,
-            close = close,
-            high = maxOf(bucket.high, close),
-            low = minOf(bucket.low, close),
-            volume = bucket.volume
-        )
-    }
-    if (price <= 0.0) return live
-    return live.dropLast(1) + last.copy(
-        close = price,
-        high = maxOf(last.high, price),
-        low = minOf(last.low, price)
-    )
-}
 
-private fun monthStartUtc(ms: Long): Long {
-    val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
-    cal.timeInMillis = ms
-    cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-    cal.set(java.util.Calendar.MINUTE, 0)
-    cal.set(java.util.Calendar.SECOND, 0)
-    cal.set(java.util.Calendar.MILLISECOND, 0)
-    return cal.timeInMillis
-}
-
-data class CandleData(
-    val time: Long,
-    val open: Double,
-    val high: Double,
-    val low: Double,
-    val close: Double,
-    val volume: Double = 0.0,
-    // taker buy base volume (indice 9 de klines Binance), sell = volume - buy
-    val takerBuyVol: Double = 0.0
-)
