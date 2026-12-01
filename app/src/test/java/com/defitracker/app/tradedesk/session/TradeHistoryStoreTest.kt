@@ -79,6 +79,8 @@ class TradeHistoryStoreTest {
         override suspend fun cancelOrders(exchange: String, orders: List<Pair<String, String>>) {}
         override suspend fun cancelAllOrders(exchange: String) {}
         override suspend fun changeMargin(intent: TradeMarginIntent) {}
+        override suspend fun marginMode(exchange: String, symbol: String): String? = null
+        override suspend fun setMarginMode(exchange: String, symbol: String, mode: String) {}
         override suspend fun reverse(position: TradePosition) {}
         override suspend fun modifyNative(intent: TradeModifyIntent) {}
         override fun nativeModify(exchange: String): Boolean = false

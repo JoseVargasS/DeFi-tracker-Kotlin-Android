@@ -1,6 +1,7 @@
 package com.defitracker.app.tradedesk.data.broker
 
 import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeMarginModes
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.defitracker.app.tradedesk.domain.model.HistoryOrder
@@ -458,6 +459,33 @@ class BingxTradeClient(
         params["type"] = if (intent.add) 1 else 2
         params["positionSide"] = if (intent.side == "SHORT") "SHORT" else "LONG"
         postParams("/openApi/swap/v2/trade/positionMargin", params)
+    }
+
+    // Modo de margen de la cuenta para ese par: la orden nueva usa el vigente,
+    // asi que se lee antes de abrir. (V) GET /trade/marginType
+    suspend fun marginMode(symbol: String): String {
+        val data = getData(
+            "/openApi/swap/v2/trade/marginType",
+            mapOf("symbol" to TradeSymbols.bingx(symbol))
+        )
+        val raw = data?.str("marginType").orEmpty().uppercase()
+        if (raw.isEmpty()) {
+            throw TradeBrokerError("BingX no devolvio el modo de margen de $symbol.", broker = exchange)
+        }
+        return TradeMarginModes.fromBingx(raw)
+    }
+
+    // Cambiar el modo de margen. Con posicion u orden abierta BingX responde
+    // 109400 y ese texto sube tal cual: el lote aborta el item.
+    // (V) POST /trade/marginType
+    suspend fun setMarginMode(symbol: String, mode: String) {
+        postParams(
+            "/openApi/swap/v2/trade/marginType",
+            mapOf(
+                "symbol" to TradeSymbols.bingx(symbol),
+                "marginType" to TradeMarginModes.bingx(mode)
+            )
+        )
     }
 
     // Cierra a mercado y abre la contraria con el mismo tamaño (+1 % de margen:

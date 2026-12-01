@@ -1,5 +1,6 @@
 package com.defitracker.app.tradedesk.controller
 
+import com.defitracker.app.tradedesk.data.broker.TradeBrokerError
 import com.defitracker.app.tradedesk.data.broker.TradeTransportException
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeFormat
@@ -106,6 +107,7 @@ class TradeBatchController(
             price = item.form.price
         )
         return try {
+            asegurarModo(item, dry, ritmo)
             if (dry) {
                 val px = item.form.price ?: gateway.price(item.exchange, item.symbol)
                 val qty = gateway.previewSize(item.exchange, item.symbol, item.form.notional, px)
@@ -128,6 +130,29 @@ class TradeBatchController(
                 Resultado(item, Estado.FALLIDA, e.message ?: "error")
             }
         }
+    }
+
+    // El modo elegido tiene que estar vigente ANTES de abrir: Bitunix y BingX lo
+    // guardan en la cuenta y una orden nueva usa el que ya habia. MEXC lo lleva
+    // en el openType. Si el cambio falla (posicion u orden abierta), el item se
+    // aborta con el error del broker: nunca se abre en el modo equivocado.
+    // En DRY-RUN solo se simula, no se toca la cuenta.
+    private suspend fun asegurarModo(item: Item, dry: Boolean, ritmo: TradeRateGate) {
+        if (item.exchange == TradeBrokers.MEXC) return
+        val deseado = item.form.marginMode
+        if (dry) {
+            log("OK  DRY-RUN modo ${item.exchange} ${item.symbol}: $deseado (no enviado)")
+            return
+        }
+        val vigente = gateway.marginMode(item.exchange, item.symbol)
+            ?: throw TradeBrokerError(
+                "no se pudo leer el modo de margen; no se abre para no usar el equivocado",
+                broker = item.exchange
+            )
+        if (vigente == deseado) return
+        ritmo.await()
+        gateway.setMarginMode(item.exchange, item.symbol, deseado)
+        log("OK  modo ${item.exchange} ${item.symbol}: $vigente -> $deseado")
     }
 
     // Una linea por tarjeta, como en el escritorio.

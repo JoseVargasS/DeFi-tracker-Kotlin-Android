@@ -1,5 +1,6 @@
 package com.defitracker.app.tradedesk.controller
 
+import com.defitracker.app.tradedesk.data.broker.TradeBrokerError
 import com.defitracker.app.tradedesk.data.broker.TradeTransportException
 import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.model.CardForm
@@ -20,6 +21,9 @@ import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +39,15 @@ class TradeDeskControllersTest {
         val abiertas = mutableListOf<TradeOpenIntent>()
         var stops: List<TradeStop> = emptyList()
         var fallo: Exception? = null
+
+        // modo de margen por broker: por defecto ya esta aislado
+        val modos = mutableMapOf<String, String>()
+        val cambiosModo = mutableListOf<Triple<String, String, String>>()
+        var falloLecturaModo: Exception? = null
+        var falloCambioModo: Exception? = null
+        var modoIlegible = false
+        // orden real de las llamadas: el modo tiene que cambiar antes de abrir
+        val eventos = mutableListOf<String>()
 
         override fun connected(exchange: String): Boolean = true
         override fun reloadKeys() {}
@@ -52,6 +65,7 @@ class TradeDeskControllersTest {
 
         override suspend fun openOrder(intent: TradeOpenIntent): TradeOrderResult {
             fallo?.let { throw it }
+            eventos += "abrir"
             abiertas += intent
             return TradeOrderResult("1", 1.0, 100.0)
         }
@@ -74,6 +88,20 @@ class TradeDeskControllersTest {
         override suspend fun changeMargin(intent: TradeMarginIntent) {
             fallo?.let { throw it }
             margenes += intent
+        }
+
+        override suspend fun marginMode(exchange: String, symbol: String): String? {
+            falloLecturaModo?.let { throw it }
+            // el broker no contesto el modo: el lote no debe abrir Asi
+            if (modoIlegible) return null
+            return modos[exchange] ?: "Aislado"
+        }
+
+        override suspend fun setMarginMode(exchange: String, symbol: String, mode: String) {
+            falloCambioModo?.let { throw it }
+            eventos += "modo"
+            cambiosModo += Triple(exchange, symbol, mode)
+            modos[exchange] = mode
         }
 
         override suspend fun reverse(position: TradePosition) {}
@@ -103,15 +131,15 @@ class TradeDeskControllersTest {
         margin = 50.0
     )
 
-    private fun form() = CardForm(
+    private fun form(marginMode: String = "Aislado") = CardForm(
         symbol = "BTCUSDT",
         lev = 10,
         size = 5.0,
         notional = 50.0,
         tp = null,
         sl = null,
-        openType = 1,
-        marginMode = "Aislado",
+        openType = if (marginMode == "Aislado") 1 else 2,
+        marginMode = marginMode,
         sizeMode = "Margen",
         price = null
     )
@@ -233,6 +261,7 @@ class TradeDeskControllersTest {
         )
 
         assertTrue(gateway.abiertas.isEmpty())
+        assertTrue(gateway.cambiosModo.isEmpty())
         assertTrue(estados.first().startsWith("DRY-RUN: no se envio nada"))
         assertEquals(2, estados.first().lines().count { it.contains("simulada") })
         assertTrue(errores.isEmpty())
@@ -285,5 +314,104 @@ class TradeDeskControllersTest {
 
         assertTrue(errores.first().startsWith("Lote con problemas"))
         assertTrue(errores.first().contains("? BTC_USDT LONG: estado desconocido"))
+    }
+
+    // ------------------------------------------------- modo de margen en el lote
+    // El lote se lanza y el test espera a que termine: el segundo `ritmo.await()`
+    // (el de abrir) siempre cede, asi que con Unconfined quedaria colgado.
+    private fun enviar(gateway: FakeGateway, items: List<TradeBatchController.Item>, dry: Boolean) = runBlocking {
+        val lote = TradeBatchController(
+            gateway = gateway,
+            scope = { CoroutineScope(Dispatchers.Default) },
+            refresh = { },
+            status = { },
+            error = { }
+        )
+        lote.send(items, dry)
+        withTimeoutOrNull(5_000L) {
+            while (gateway.eventos.size < 2 && gateway.abiertas.isEmpty()) delay(10L)
+        }
+    }
+
+    private fun lote(gateway: FakeGateway, estados: MutableList<String>, errores: MutableList<String>) =
+        TradeBatchController(
+            gateway = gateway,
+            scope = { CoroutineScope(Dispatchers.Unconfined) },
+            refresh = { },
+            status = { estados += it },
+            error = { errores += it }
+        )
+
+    @Test
+    fun `el lote no cambia el modo si ya esta vigente`() {
+        val gateway = FakeGateway()
+        val estados = mutableListOf<String>()
+        val errores = mutableListOf<String>()
+
+        lote(gateway, estados, errores).send(
+            listOf(TradeBatchController.Item(0, TradeBrokers.BITUNIX, "ETHUSDT", "LONG", form())),
+            dry = false
+        )
+
+        assertTrue(gateway.cambiosModo.isEmpty())
+        assertEquals(listOf("abrir"), gateway.eventos)
+        assertEquals(1, gateway.abiertas.size)
+    }
+
+    @Test
+    fun `el lote cambia el modo antes de abrir cuando difiere`() {
+        val gateway = FakeGateway()
+        gateway.modos[TradeBrokers.BINGX] = "Cruzado"
+
+        enviar(
+            gateway,
+            listOf(TradeBatchController.Item(0, TradeBrokers.BINGX, "BTC-USDT", "LONG", form())),
+            dry = false
+        )
+
+        assertEquals(
+            listOf(Triple(TradeBrokers.BINGX, "BTC-USDT", "Aislado")),
+            gateway.cambiosModo
+        )
+        assertEquals(listOf("modo", "abrir"), gateway.eventos)
+        assertEquals(1, gateway.abiertas.size)
+    }
+
+    @Test
+    fun `si el cambio de modo falla el lote no abre y muestra el error`() {
+        val gateway = FakeGateway()
+        gateway.modos[TradeBrokers.BITUNIX] = "Cruzado"
+        gateway.falloCambioModo = TradeBrokerError(
+            "el par tiene posiciones abiertas",
+            broker = TradeBrokers.BITUNIX
+        )
+        val estados = mutableListOf<String>()
+        val errores = mutableListOf<String>()
+
+        lote(gateway, estados, errores).send(
+            listOf(TradeBatchController.Item(0, TradeBrokers.BITUNIX, "ETHUSDT", "LONG", form())),
+            dry = false
+        )
+
+        assertTrue(gateway.abiertas.isEmpty())
+        assertTrue(errores.first().startsWith("Lote con problemas"))
+        assertTrue(errores.first().contains("el par tiene posiciones abiertas"))
+    }
+
+    @Test
+    fun `si no se puede leer el modo el lote no abre`() {
+        val gateway = FakeGateway()
+        gateway.modoIlegible = true
+        val estados = mutableListOf<String>()
+        val errores = mutableListOf<String>()
+
+        lote(gateway, estados, errores).send(
+            listOf(TradeBatchController.Item(0, TradeBrokers.BITUNIX, "ETHUSDT", "LONG", form())),
+            dry = false
+        )
+
+        assertTrue(gateway.abiertas.isEmpty())
+        assertTrue(gateway.cambiosModo.isEmpty())
+        assertTrue(errores.first().contains("no se abre para no usar el equivocado"))
     }
 }

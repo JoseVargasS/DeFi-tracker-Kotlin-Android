@@ -8,6 +8,7 @@ import com.defitracker.app.tradedesk.data.broker.TradeBrokerError
 import com.defitracker.app.tradedesk.data.keys.TradeKeyStore
 import com.defitracker.app.tradedesk.data.keys.TradeKeys
 import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeMarginModes
 import com.defitracker.app.tradedesk.domain.TradeRateGate
 import com.defitracker.app.tradedesk.domain.model.HistoryOrder
 import com.defitracker.app.tradedesk.domain.model.MarketContract
@@ -73,6 +74,11 @@ interface TradeBrokerGateway {
     suspend fun cancelOrders(exchange: String, orders: List<Pair<String, String>>)
     suspend fun cancelAllOrders(exchange: String)
     suspend fun changeMargin(intent: TradeMarginIntent)
+    // Modo de margen de la cuenta para ese par. null = el broker lo aplica en la
+    // propia orden (MEXC, openType). Lanza si el broker no responde.
+    suspend fun marginMode(exchange: String, symbol: String): String?
+    // Cambiar el modo antes de abrir; MEXC no lo necesita (openType).
+    suspend fun setMarginMode(exchange: String, symbol: String, mode: String)
     suspend fun reverse(position: TradePosition)
 
     // Editar una orden viva sin cancelar. Solo Bitunix lo hace; el resto
@@ -230,7 +236,7 @@ class KeyStoreTradeBrokerGateway @Inject constructor(
                         side = posicion.side,
                         qty = 0.0,
                         holdQty = posicion.qty,
-                        openType = if (posicion.marginMode == "Aislado") 1 else 2,
+                        openType = TradeMarginModes.openType(posicion.marginMode),
                         price = null,
                         refPrice = posicion.markPrice
                     )
@@ -295,6 +301,24 @@ class KeyStoreTradeBrokerGateway @Inject constructor(
             is BitunixTradeClient -> c.changeMargin(intent)
             is BingxTradeClient -> c.changeMargin(intent)
             else -> throw TradeBrokerError("Broker no disponible", broker = intent.exchange)
+        }
+    }
+
+    // MEXC aplica el modo en el openType de la orden: no hay modo de cuenta que
+    // leer ni cambiar. Bitunix y BingX si lo guardan por par.
+    override suspend fun marginMode(exchange: String, symbol: String): String? =
+        when (val c = client(exchange)) {
+            is BitunixTradeClient -> c.marginMode(symbol)
+            is BingxTradeClient -> c.marginMode(symbol)
+            else -> null
+        }
+
+    override suspend fun setMarginMode(exchange: String, symbol: String, mode: String) {
+        when (val c = client(exchange)) {
+            is BitunixTradeClient -> c.setMarginMode(symbol, mode)
+            is BingxTradeClient -> c.setMarginMode(symbol, mode)
+            is MexcTradeClient -> Unit // el modo viaja en openType
+            else -> throw TradeBrokerError("Broker no disponible", broker = exchange)
         }
     }
 

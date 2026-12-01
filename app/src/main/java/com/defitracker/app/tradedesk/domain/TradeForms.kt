@@ -56,7 +56,7 @@ object TradeForms {
             notional = notional,
             tp = tpValue,
             sl = slValue,
-            openType = if (marginMode == "Aislado") 1 else 2,
+            openType = TradeMarginModes.openType(marginMode),
             marginMode = marginMode,
             sizeMode = sizeMode,
             price = limit

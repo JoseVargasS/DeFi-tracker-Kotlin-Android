@@ -1,6 +1,7 @@
 package com.defitracker.app.tradedesk.data.broker
 
 import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.TradeMarginModes
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeSymbols
 import com.defitracker.app.tradedesk.domain.model.HistoryOrder
@@ -462,6 +463,31 @@ class BitunixTradeClient(
         payload.addProperty("symbol", TradeSymbols.canonical(intent.symbol))
         payload.addProperty("side", intent.side)
         postJson("/api/v1/futures/account/adjust_position_margin", payload)
+    }
+
+    // Modo de margen de la cuenta para ese par. Se lee antes de abrir: la orden
+    // no lo lleva y usaria el que ya estaba. (V) get_leverage_and_margin_mode
+    suspend fun marginMode(symbol: String): String {
+        val data = getData(
+            "/api/v1/futures/account/get_leverage_margin_mode",
+            mapOf("symbol" to TradeSymbols.bitunix(symbol), "marginCoin" to "USDT")
+        )
+        val raw = data?.str("marginMode").orEmpty().uppercase()
+        if (raw.isEmpty()) {
+            throw TradeBrokerError("Bitunix no devolvio el modo de margen de $symbol.", broker = exchange)
+        }
+        return TradeMarginModes.fromBitunix(raw)
+    }
+
+    // Cambiar el modo de margen. Bitunix lo rechaza con posicion u orden abierta
+    // en el par: ese error sube tal cual y el lote aborta el item.
+    // (V) change_margin_mode
+    suspend fun setMarginMode(symbol: String, mode: String) {
+        val payload = JsonObject()
+        payload.addProperty("marginMode", TradeMarginModes.bitunix(mode))
+        payload.addProperty("symbol", TradeSymbols.bitunix(symbol))
+        payload.addProperty("marginCoin", "USDT")
+        postJson("/api/v1/futures/account/change_margin_mode", payload)
     }
 
     // No hay reverse nativo: se cierra a mercado y se abre la contraria. El
