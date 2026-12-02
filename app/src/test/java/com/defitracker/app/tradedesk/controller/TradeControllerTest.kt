@@ -21,9 +21,14 @@ import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import com.defitracker.app.tradedesk.session.TradeBrokerGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 // El controller decide que se envia: DRY-RUN no manda nada, un fallo de
 // transporte deja el resultado desconocido y nunca se reenvia solo.
@@ -279,4 +284,68 @@ class TradeControllerTest {
         funding = 0.0,
         openedAt = 1_763_000_000_000L
     )
+
+    private fun posicion(exchange: String, positionId: String) = TradePosition(
+        exchange = exchange,
+        symbol = if (exchange == TradeBrokers.BITUNIX) "BTCUSDT" else "BTC-USDT",
+        side = "LONG",
+        qty = 5.0,
+        entryPrice = 50_000.0,
+        markPrice = 50_100.0,
+        pnl = 1.0,
+        leverage = 1,
+        liqPrice = 0.0,
+        marginMode = "Aislado",
+        tp = 0.0,
+        sl = 0.0,
+        positionId = positionId,
+        fee = 0.1,
+        funding = 0.0,
+        openedAt = 1_763_000_000_000L
+    )
+
+    // Cerrar dos brokers tiene que salir en paralelo: en fila se pagaba el tiempo de
+    // red de los dos exchanges uno detras del otro. El gateway no contesta el cierre
+    // de Bitunix hasta que el de BingX tambien este en vuelo, asi que una fila se cuelga.
+    @Test
+    fun `cerrar las marcadas manda los brokers en paralelo`() = runBlocking {
+        val llegaron = CountDownLatch(2)
+        val base = FakeGateway()
+        val gateway = object : TradeBrokerGateway by base {
+            override suspend fun closeOrder(intent: TradeCloseIntent): TradeOrderResult {
+                llegaron.countDown()
+                if (!llegaron.await(3, TimeUnit.SECONDS)) {
+                    throw TradeTransportException("el otro broker nunca salio: se mando en fila")
+                }
+                return TradeOrderResult("2", 5.0, 100.0)
+            }
+        }
+        val estados = mutableListOf<String>()
+        val errores = mutableListOf<String>()
+        val scope = CoroutineScope(Dispatchers.Default)
+        val controller = TradeController(
+            gateway = gateway,
+            scope = { scope },
+            refresh = { },
+            snapshots = { emptyList() },
+            status = { estados += it },
+            error = { errores += it },
+            cierreEsperaMs = 0
+        )
+
+        controller.closeSelected(
+            listOf(
+                posicion(TradeBrokers.BITUNIX, "1"),
+                posicion(TradeBrokers.BINGX, "2")
+            ),
+            dry = false
+        )
+        // el job corre en el scope: se espera el aviso final, con tope para no colgar
+        withTimeoutOrNull(5_000) {
+            while (estados.isEmpty()) delay(10)
+        }
+
+        assertEquals(listOf("Cerradas 2"), estados)
+        assertTrue(errores.isEmpty())
+    }
 }

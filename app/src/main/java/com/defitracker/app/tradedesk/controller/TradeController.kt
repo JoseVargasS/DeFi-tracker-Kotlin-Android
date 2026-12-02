@@ -15,6 +15,9 @@ import com.defitracker.app.tradedesk.session.TradeBusy
 import com.defitracker.app.tradedesk.session.TradeBusyKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -157,6 +160,9 @@ class TradeController(
     }
 
     // Cerrar las posiciones marcadas: cada una a mercado y por su volumen total.
+    // Un job por broker: los brokers salen en paralelo y dentro de cada uno van en
+    // fila con su propio ritmo. En fila entre brokers se pagaban los dos tiempos de
+    // red uno detras del otro, y cerrar dos exchanges tiene que ser inmediato.
     fun closeSelected(positions: List<TradePosition>, dry: Boolean) {
         busy.ejecutar(scope(), TradeBusyKeys.CERRAR_MARCADAS) {
             if (positions.isEmpty()) {
@@ -167,43 +173,52 @@ class TradeController(
                 status("DRY-RUN: no se cerro ${positions.size} posicion(es)")
                 return@ejecutar
             }
-            val fallos = mutableListOf<String>()
-            var cerradas = 0
-            // un cierre por posicion, espaciado por broker como en el escritorio
-            val ritmos = positions.map { it.exchange }.distinct()
-                .associateWith { TradeRateGate.forBroker(it) }
-            for (posicion in positions) {
-                val intent = TradeCloseIntent(
-                    exchange = posicion.exchange,
-                    symbol = posicion.symbol,
-                    positionId = posicion.positionId,
-                    side = posicion.side,
-                    qty = 0.0,
-                    holdQty = posicion.qty,
-                    openType = if (posicion.marginMode == "Aislado") 1 else 2,
-                    price = null,
-                    refPrice = posicion.markPrice
-                )
-                try {
-                    ritmos[posicion.exchange]?.await()
-                    gateway.closeOrder(intent)
-                    cerradas++
-                    log("OK  cerrada ${posicion.symbol} vol=${posicion.qty}")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    log("ERR cerrar ${posicion.symbol}: ${e.message ?: "error"}")
-                    if (esIncierto(e)) {
-                        fallos += "${posicion.symbol}: $DESCONOCIDO_CERRAR"
-                        refresh(posicion.exchange)
-                    } else {
-                        fallos += "${posicion.symbol}: ${e.message ?: "error"}"
-                    }
-                }
+            val resultados = coroutineScope {
+                positions.groupBy { it.exchange }.map { (broker, grupo) ->
+                    async { cerrarBroker(broker, grupo) }
+                }.awaitAll().flatten()
             }
+            val cerradas = resultados.count { it.cerrada }
+            val fallos = resultados.mapNotNull { it.fallo }
             status("Cerradas $cerradas" + if (fallos.isEmpty()) "" else " · fallaron ${fallos.size}")
             if (fallos.isNotEmpty()) error(fallos.joinToString(" | "))
             positions.map { it.exchange }.distinct().forEach { refresh(it) }
+        }
+    }
+
+    private data class CierreRow(val cerrada: Boolean = false, val fallo: String? = null)
+
+    private suspend fun cerrarBroker(broker: String, grupo: List<TradePosition>): List<CierreRow> {
+        val ritmo = TradeRateGate.forBroker(broker)
+        return grupo.map { posicion ->
+            val intent = TradeCloseIntent(
+                exchange = posicion.exchange,
+                symbol = posicion.symbol,
+                positionId = posicion.positionId,
+                side = posicion.side,
+                qty = 0.0,
+                holdQty = posicion.qty,
+                openType = if (posicion.marginMode == "Aislado") 1 else 2,
+                price = null,
+                refPrice = posicion.markPrice
+            )
+            try {
+                ritmo.await()
+                gateway.closeOrder(intent)
+                log("OK  cerrada ${posicion.symbol} vol=${posicion.qty}")
+                CierreRow(cerrada = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("ERR cerrar ${posicion.symbol}: ${e.message ?: "error"}")
+                if (esIncierto(e)) {
+                    // resultado desconocido: se consulta, nunca se reenvia
+                    refresh(posicion.exchange)
+                    CierreRow(fallo = "${posicion.symbol}: $DESCONOCIDO_CERRAR")
+                } else {
+                    CierreRow(fallo = "${posicion.symbol}: ${e.message ?: "error"}")
+                }
+            }
         }
     }
 
