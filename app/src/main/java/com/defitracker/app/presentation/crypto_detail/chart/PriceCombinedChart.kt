@@ -419,16 +419,36 @@ internal class PriceCombinedChart(
     internal var onQuickOrderTap: (() -> Unit)? = null
     internal var brokerPositions: List<TradePosition> = emptyList()
     internal var brokerLivePrice: Double = 0.0
-    internal var brokerPreview: PendingBrokerLevel? = null
+    // nivel que el dedo propone mientras arrastra (una linea aparte, no toca las reales)
+    internal var brokerProposal: BrokerProposal? = null
+    // key del grupo con los botones BE/TP/SL y el panel de detalle abiertos
+    internal var brokerTagExpandedKey: String? = null
+    // "grupo|TP" o "grupo|SL": la × de esa linea se ve hasta el siguiente toque afuera
+    internal var brokerLevelTouched: String? = null
+    // niveles confirmados que el poller todavia no trae: la linea no parpadea
+    internal val brokerLevelStaging = BrokerLevelStaging()
     internal val brokerOverlayHits = mutableListOf<BrokerOverlayHit>()
-    internal var onBrokerLevelCommit: ((TradePosition, String, Double) -> Unit)? = null
-    internal var onBrokerLevelDrag: ((TradePosition, String, Double) -> Unit)? = null
+    internal var onBrokerLevelCommit: ((String, String, Double) -> Unit)? = null
+    internal var onBrokerLevelDrag: ((String, String, Double) -> Unit)? = null
+
+    // el nivel confirmado se pinta ya, sin esperar al poller
+    internal fun stageBrokerLevel(position: TradePosition, kind: String, price: Double) {
+        brokerLevelStaging.stage(position, kind, price)
+        invalidate()
+    }
+
     internal var brokerEntryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.25f }
     internal var brokerLevelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 1.5f
-        pathEffect = DashPathEffect(floatArrayOf(7f, 5f), 0f)
+        strokeWidth = 2f
+        pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
     }
     internal var brokerChipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    internal var brokerBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = GraphicsColor.argb(150, 255, 255, 255)
+        style = Paint.Style.STROKE
+        pathEffect = DashPathEffect(floatArrayOf(1.5f * density, 2.5f * density), 0f)
+    }
+    internal val brokerPointerPath = Path()
     internal var brokerLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = GraphicsColor.WHITE
         textSize = 10f * context.resources.displayMetrics.density

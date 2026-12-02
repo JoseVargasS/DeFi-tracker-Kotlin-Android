@@ -5,7 +5,6 @@ import kotlin.math.*
 import android.view.MotionEvent
 import com.defitracker.app.presentation.crypto_detail.*
 import com.github.mikephil.charting.components.YAxis
-import com.defitracker.app.tradedesk.domain.TradeTpsl
 
 internal enum class ChartTouchMode {
     UNDECIDED,
@@ -20,6 +19,9 @@ internal class ChartGestureController(
     private var brokerDrag: BrokerOverlayHit? = null
     private var brokerChipHit: BrokerOverlayHit? = null
     private var brokerDragPrice = 0.0
+    private var brokerDragMoved = false
+    // el tap del tag se consume entero: sin esto el UP cae en la cruz del chart
+    private var brokerTagTracking = false
 
     fun onTouchEvent(event: MotionEvent?): Boolean = with(chart) {
         if (event == null) return false
@@ -103,20 +105,11 @@ internal class ChartGestureController(
 
         if (brokerChipHit != null) {
             val hit = brokerChipHit!!
-            if (event.actionMasked == MotionEvent.ACTION_UP && hit.rect.contains(event.x, event.y)) {
-                if (hit.kind == "BE") {
-                    TradeTpsl.breakEvenPrice(
-                        hit.position,
-                        hit.position.side == "LONG",
-                        TradeTpsl.beSlippageFor(hit.position.exchange)
-                    )?.let {
-                        onBrokerLevelCommit?.invoke(hit.position, "BE", it.price)
-                    }
-                } else {
-                    val favorable = if (hit.position.side == "LONG") 1.0 else -1.0
-                    val direction = if (hit.kind == "TP") favorable else -favorable
-                    onBrokerLevelCommit?.invoke(hit.position, hit.kind, hit.position.entryPrice * (1.0 + direction * 0.01))
-                }
+            // BE y los borrados no se arrastran: el modal de confirmacion hace el resto
+            if (event.actionMasked == MotionEvent.ACTION_UP && hit.rect.contains(event.x, event.y) &&
+                hit.kind != "OFF"
+            ) {
+                onBrokerLevelCommit?.invoke(hit.groupKey, hit.kind, hit.level)
             }
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) brokerChipHit = null
             return true
@@ -126,17 +119,28 @@ internal class ChartGestureController(
             val drag = brokerDrag!!
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
+                    brokerDragMoved = true
                     brokerDragPrice = getTransformer(YAxis.AxisDependency.LEFT)
                         .getValuesByTouchPoint(event.x, event.y).y.toDouble()
-                    onBrokerLevelDrag?.invoke(drag.position, drag.kind, brokerDragPrice)
+                    onBrokerLevelDrag?.invoke(drag.groupKey, drag.kind, brokerDragPrice)
                     invalidate()
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (brokerDragPrice > 0.0) onBrokerLevelCommit?.invoke(drag.position, drag.kind, brokerDragPrice)
+                    // toque simple sobre la linea o su etiqueta: solo muestra la ×
+                    if (brokerDragPrice > 0.0) {
+                        brokerLevelTouched = brokerLevelKey(drag.groupKey, drag.kind)
+                        if (brokerDragMoved) {
+                            onBrokerLevelCommit?.invoke(drag.groupKey, drag.kind, brokerDragPrice)
+                        }
+                    }
                     brokerDrag = null
+                    brokerDragMoved = false
                     performClick()
                 }
-                MotionEvent.ACTION_CANCEL -> brokerDrag = null
+                MotionEvent.ACTION_CANCEL -> {
+                    brokerDrag = null
+                    brokerDragMoved = false
+                }
             }
             return true
         }
@@ -158,18 +162,44 @@ internal class ChartGestureController(
             return true
         }
 
+        if (brokerTagTracking) {
+            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL
+            ) {
+                brokerTagTracking = false
+                performClick()
+            }
+            return true
+        }
+
         if (event.actionMasked == MotionEvent.ACTION_DOWN && toolRef.value == DrawingTool.NONE) {
             val hit = brokerOverlayHit(event.x, event.y)
             if (hit != null) {
                 parent.requestDisallowInterceptTouchEvent(true)
-                if (hit.isChip) {
-                    brokerChipHit = hit
-                } else {
-                    brokerDrag = hit
-                    brokerDragPrice = hit.level
+                when {
+                    // el tag abre y cierra sus botones y el detalle del grupo
+                    hit.kind == "TAG" -> {
+                        brokerTagExpandedKey =
+                            if (brokerTagExpandedKey == hit.groupKey) null else hit.groupKey
+                        brokerTagTracking = true
+                        invalidate()
+                    }
+                    // BE y las × no se arrastran: abren su modal al soltar
+                    hit.kind == "BE" || hit.kind.endsWith("_DEL") || hit.kind == "OFF" -> brokerChipHit = hit
+                    else -> {
+                        brokerDrag = hit
+                        brokerDragPrice = hit.level
+                        brokerDragMoved = false
+                    }
                 }
                 return true
             }
+            // un toque en cualquier otro lado cierra los botones del tag y la × de niveles
+            if (brokerTagExpandedKey != null) {
+                brokerTagExpandedKey = null
+                invalidate()
+            }
+            brokerLevelTouched = null
         }
         
         // fibo primero en cualquier modo (menos Medir); vacio = sigue al flujo normal

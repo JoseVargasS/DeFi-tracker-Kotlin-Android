@@ -160,8 +160,11 @@ fun PriceChart(
             .distinctUntilChanged()
     }
     val brokerPositions by brokerPositionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
-    val pendingBrokerLevel = remember { mutableStateOf<PendingBrokerLevel?>(null) }
-    val pendingBrokerLevelReady = remember { mutableStateOf(false) }
+    // mismo precio que pinta el chart: el neto del tag y el ROI salen de aqui
+    val brokerPrice = state.detail?.price?.toDoubleOrNull()
+        ?: state.candles.lastOrNull()?.close
+        ?: 0.0
+    val brokerIntent = remember { mutableStateOf<BrokerLevelIntent?>(null) }
     DisposableEffect(tradeViewModel, tradeOwner, lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
         var acquired = false
@@ -181,14 +184,6 @@ fun PriceChart(
         onDispose {
             lifecycle.removeObserver(observer)
             if (acquired) tradeViewModel.release(tradeOwner)
-        }
-    }
-    LaunchedEffect(pendingBrokerLevel.value, pendingBrokerLevelReady.value) {
-        if (pendingBrokerLevelReady.value && pendingBrokerLevel.value != null) {
-            kotlinx.coroutines.delay(8_000L)
-            pendingBrokerLevel.value = null
-            pendingBrokerLevelReady.value = false
-            (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() }
         }
     }
     val stateRef = remember { mutableStateOf(state) }
@@ -361,10 +356,9 @@ fun PriceChart(
 
                 priceChartRef.value = this
                 onQuickOrderTap = { showQuickOrder.value = true }
-                onBrokerLevelCommit = { position, kind, price ->
-                    pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
-                    pendingBrokerLevelReady.value = true
-                    brokerPreview = PendingBrokerLevel(position, kind, price)
+                onBrokerLevelCommit = { groupKey, kind, price ->
+                    brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
+                    brokerProposal = if (kind == "BE" || kind.endsWith("_DEL")) null else BrokerProposal(groupKey, kind, price)
                 }
                 // al completar el trazo se sale del modo colocacion solo
                 onFibLive = { id, next ->
@@ -464,15 +458,14 @@ fun PriceChart(
             if (resizing) return@chartUpdate
             chart.onQuickOrderTap = { showQuickOrder.value = true }
             chart.brokerPositions = brokerPositions
-            chart.brokerLivePrice = state.detail?.price?.toDoubleOrNull() ?: state.candles.lastOrNull()?.close ?: 0.0
-            chart.onBrokerLevelCommit = { position, kind, price ->
-                pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
-                pendingBrokerLevelReady.value = true
-                chart.brokerPreview = PendingBrokerLevel(position, kind, price)
+            chart.brokerLivePrice = brokerPrice
+            chart.onBrokerLevelCommit = { groupKey, kind, price ->
+                brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
+                chart.brokerProposal =
+                    if (kind == "BE" || kind.endsWith("_DEL")) null else BrokerProposal(groupKey, kind, price)
             }
-            chart.onBrokerLevelDrag = { position, kind, price ->
-                pendingBrokerLevel.value = PendingBrokerLevel(position, kind, price)
-                chart.brokerPreview = PendingBrokerLevel(position, kind, price)
+            chart.onBrokerLevelDrag = { groupKey, kind, price ->
+                chart.brokerProposal = BrokerProposal(groupKey, kind, price)
             }
             chart.updateState(
                 state = state,
@@ -1303,26 +1296,29 @@ fun PriceChart(
             )
         }
 
-        // sheet de analisis del momento
-        if (pendingBrokerLevelReady.value) {
-            pendingBrokerLevel.value?.let { pending ->
-                BrokerPositionConfirmBar(
-                    pending = pending,
-                    onCancel = { pendingBrokerLevel.value = null; pendingBrokerLevelReady.value = false; (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() } },
-                    onConfirm = {
-                        if (pending.kind == "BE") tradeViewModel.breakEven(pending.position)
-                        else {
-                            val tp = if (pending.kind == "TP") pending.price else pending.position.tp.takeIf { it > 0.0 }
-                            val sl = if (pending.kind == "SL") pending.price else pending.position.sl.takeIf { it > 0.0 }
-                            tradeViewModel.applyTpsl(pending.position, tp, sl)
-                        }
-                        pendingBrokerLevel.value = null
-                        pendingBrokerLevelReady.value = false
-                        (priceChartRef.value as? PriceCombinedChart)?.apply { brokerPreview = null; invalidate() }
-                    },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
+        // modal que confirma el TP/SL/BE/borrado pedido desde el chart
+        brokerIntent.value?.let { intent ->
+            BrokerLevelDialog(
+                intent = intent,
+                onDismiss = {
+                    brokerIntent.value = null
+                    (priceChartRef.value as? PriceCombinedChart)?.apply {
+                        brokerProposal = null
+                        invalidate()
+                    }
+                },
+                onConfirm = {
+                    val chart = priceChartRef.value as? PriceCombinedChart
+                    applyBrokerLevel(intent, tradeViewModel) { position, kind, price ->
+                        chart?.stageBrokerLevel(position, kind, price)
+                    }
+                    brokerIntent.value = null
+                    chart?.apply {
+                        brokerProposal = null
+                        invalidate()
+                    }
+                }
+            )
         }
         if (showQuickOrder.value) {
             com.defitracker.app.tradedesk.ui.QuickOrderSheet(
