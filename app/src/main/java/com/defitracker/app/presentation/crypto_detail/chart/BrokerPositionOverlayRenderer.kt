@@ -22,9 +22,9 @@ import java.util.Locale
 
 internal data class BrokerOverlayHit(
     val groupKey: String,
-    val kind: String,      // TAG | BE | TP | SL | TP_DEL | SL_DEL
+    val kind: String,      // TAG | BE | TP | SL | CLOSE | TP_DEL | SL_DEL | OFF
     val rect: RectF,
-    val level: Double,     // nivel con el que arranca el arrastre; 0 en BE y en los borrados
+    val level: Double,     // nivel con el que arranca el arrastre; 0 en BE, CLOSE y borrados
     val isChip: Boolean
 )
 
@@ -105,26 +105,32 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
             canvas.drawLine(left, anchorY, right, anchorY, brokerEntryPaint)
         }
 
+        // tres lineas: lado+apalancamiento, neto y porcentaje. El neto y el % separados
+        // mantienen el tag angosto, asi tapa menos chart que la linea unica.
         val line1 = "${group.side} ${group.leverage}x"
-        val line2 = String.format(
-            Locale.US, "%s USDT  %s",
-            TradeFormat.usdt(group.net, sign = true),
-            group.pct?.let { TradeFormat.pct(it) } ?: "(—)"
-        )
+        val line2 = String.format(Locale.US, "%s USDT", TradeFormat.usdt(group.net, sign = true))
+        val line3 = group.pct?.let { TradeFormat.pct(it) } ?: "(—)"
         val lineH = TAG_TEXT * d * 1.35f
         brokerLabelPaint.textSize = TAG_TEXT * d
         brokerLabelPaint.textAlign = Paint.Align.LEFT
         val tagW = maxOf(
             brokerLabelPaint.measureText(line1),
-            brokerLabelPaint.measureText(line2)
+            brokerLabelPaint.measureText(line2),
+            brokerLabelPaint.measureText(line3)
         ) + 2f * PAD_X * d
-        val tagH = lineH * 2f + 2f * PAD_Y * d
+        val tagH = lineH * 3f + 2f * PAD_Y * d
         val slot = placeBrokerTag(anchorY, tagW, tagH, right, top, bottom, bands, GAP * d)
         bands += TagBand(slot.top, slot.bottom)
 
         // los botones van antes que el tag: si la fila no cabe, el tag queda encima
         if (brokerTagExpandedKey == group.key) {
             drawBrokerButtons(canvas, group, slot, left, top, bottom, d)
+            // el panel de detalle y el Cerrar se reparten el arriba y el abajo del tag:
+            // los dos al mismo lado y el panel tapa el boton (el Cerrar salia detras)
+            val panelAbajo = slot.bottom + GAP * d + brokerDetailHeight(group, d) <= bottom
+            drawBrokerDetail(canvas, group, slot, price, left, right, top, bottom, d, panelAbajo)
+            // se pinta al final: aun asi, encima del panel si los clamp los llegan a juntar
+            drawBrokerCloseButton(canvas, group, slot, left, right, top, bottom, d, !panelAbajo)
         }
         if (slot.leader) {
             brokerEntryPaint.color = color
@@ -151,12 +157,10 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
         val textX = slot.left + PAD_X * d
         canvas.drawText(line1, textX, slot.top + PAD_Y * d + TAG_TEXT * d, brokerLabelPaint)
         canvas.drawText(line2, textX, slot.top + PAD_Y * d + TAG_TEXT * d + lineH, brokerLabelPaint)
+        canvas.drawText(line3, textX, slot.top + PAD_Y * d + TAG_TEXT * d + lineH * 2f, brokerLabelPaint)
         brokerOverlayHits += BrokerOverlayHit(
             group.key, "TAG", RectF(slot.left, slot.top, slot.right, slot.bottom), group.entry, true
         )
-        if (brokerTagExpandedKey == group.key) {
-            drawBrokerDetail(canvas, group, slot, price, left, right, top, bottom, d)
-        }
     }
 }
 
@@ -344,7 +348,69 @@ private fun PriceCombinedChart.drawBrokerButtons(
     }
 }
 
-// Con el tag expandido: una fila por broker con su neto y su %, y la base del calculo.
+// Fila del panel: broker y su neto con su %. Nada mas: el cuadro ancho tapaba el chart.
+private data class BrokerDetailRow(val broker: String, val net: String, val pct: String)
+
+private fun brokerDetailHeight(group: BrokerGroup, d: Float): Float =
+    (group.positions.size + 2) * DETAIL_TEXT * d * 1.5f + 2f * PAD_Y * d
+
+// Boton de cierre, junto al tag y solo con el tag expandido. Va del lado opuesto al
+// panel de detalle: si los dos caen al mismo lado, el panel (que es mas grande) tapa
+// el boton y no se puede tocar.
+private fun PriceCombinedChart.drawBrokerCloseButton(
+    canvas: Canvas,
+    group: BrokerGroup,
+    slot: BrokerTagSlot,
+    left: Float,
+    right: Float,
+    top: Float,
+    bottom: Float,
+    d: Float,
+    panelArriba: Boolean
+) {
+    val textH = DETAIL_TEXT * d
+    val padX = PAD_X * d
+    val padY = PAD_Y * d
+    val gap = GAP * d
+    val text = "Cerrar"
+    brokerLabelPaint.textSize = textH
+    brokerLabelPaint.textAlign = Paint.Align.CENTER
+    val width = brokerLabelPaint.measureText(text) + 2f * padX
+    val height = textH + 2f * padY
+
+    val arriba = slot.top - gap - height
+    val abajo = slot.bottom + gap
+    var y = if (panelArriba) abajo else arriba
+    if (y < top || y + height > bottom) {
+        y = if (panelArriba) arriba else abajo
+    }
+    y = y.coerceIn(top, maxOf(top, bottom - height))
+
+    val x = slot.left
+    val rect = chartScratchRect
+    rect.set(x, y, x + width, y + height)
+    val habilitado = !brokerDryRun
+    brokerChipPaint.color = BROKER_CARD_INT
+    brokerChipPaint.alpha = BUTTON_ALPHA
+    canvas.drawRoundRect(rect, BTN_CORNER * d, BTN_CORNER * d, brokerChipPaint)
+    drawBrokerBorder(canvas, rect, d, if (habilitado) BROKER_RED_INT else BROKER_GRAY_INT, BTN_CORNER)
+    brokerLabelPaint.color = if (habilitado) BROKER_RED_INT else BROKER_GRAY_INT
+    canvas.drawText(text, rect.centerX(), rect.centerY() + textH * 0.35f, brokerLabelPaint)
+    // el chip siempre abre el modal: es el modal el que explica que DRY-RUN no cierra
+    // y el que deja confirmar. Si aqui se apagara, el usuario no veria la ventana nunca
+    // (DRY-RUN arranca prendido en cada sesion).
+    brokerOverlayHits += BrokerOverlayHit(
+        group.key,
+        "CLOSE",
+        RectF(x - 2f * d, y - 2f * d, x + width + 2f * d, y + height + 2f * d),
+        0.0,
+        true
+    )
+}
+
+// Con el tag expandido: una fila por broker (su neto y su %), y abajo el margen y el
+// costo totales del grupo. `preferBelow` = el cuadro va debajo del tag salvo que no
+// quepa; el boton Cerrar se pone entonces en el lado opuesto.
 private fun PriceCombinedChart.drawBrokerDetail(
     canvas: Canvas,
     group: BrokerGroup,
@@ -354,21 +420,20 @@ private fun PriceCombinedChart.drawBrokerDetail(
     right: Float,
     top: Float,
     bottom: Float,
-    d: Float
+    d: Float,
+    preferBelow: Boolean
 ) {
     val rows = group.positions.map { position ->
         val pct = TradePnl.roiPct(position, price)
-        Triple(
-            TradeBrokers.title(position.exchange),
-            TradeFormat.usdt(TradePnl.net(position, price), sign = true),
-            pct?.let { TradeFormat.pct(it) } ?: "(—)"
+        BrokerDetailRow(
+            broker = TradeBrokers.title(position.exchange),
+            net = TradeFormat.usdt(TradePnl.net(position, price), sign = true),
+            pct = pct?.let { TradeFormat.pct(it) } ?: "(—)"
         )
     }
-    val base = buildString {
-        append("Margen ").append(TradeFormat.usdt(group.initialMargin))
-    }
-    // el funding va dentro del fee: al usuario le importa el costo total, no el desglose
-    val feeTotal = "Fee total " + TradeFormat.fee(group.fee + group.funding)
+    val base = "Margen total " + TradeFormat.usdt(group.initialMargin)
+    // el costo del grupo: fee + funding de todos, no el desglose
+    val feeTotal = "Costo total " + TradeFormat.fee(group.fee + group.funding)
     val textH = DETAIL_TEXT * d
     val padX = PAD_X * d
     val padY = PAD_Y * d
@@ -377,9 +442,9 @@ private fun PriceCombinedChart.drawBrokerDetail(
     brokerLabelPaint.textAlign = Paint.Align.LEFT
     var nameW = 0f
     var numW = 0f
-    for ((name, net, pct) in rows) {
-        nameW = maxOf(nameW, brokerLabelPaint.measureText(name))
-        numW = maxOf(numW, brokerLabelPaint.measureText("$net  $pct"))
+    for (row in rows) {
+        nameW = maxOf(nameW, brokerLabelPaint.measureText(row.broker))
+        numW = maxOf(numW, brokerLabelPaint.measureText("${row.net}  ${row.pct}"))
     }
     val columnGap = 10f * d
     val panelW = maxOf(
@@ -387,9 +452,8 @@ private fun PriceCombinedChart.drawBrokerDetail(
         brokerLabelPaint.measureText(base) + 2f * padX,
         brokerLabelPaint.measureText(feeTotal) + 2f * padX
     )
-    val panelH = (rows.size + 2) * rowH + 2f * padY
-    var panelTop = slot.bottom + GAP * d
-    if (panelTop + panelH > bottom) panelTop = slot.top - GAP * d - panelH
+    val panelH = brokerDetailHeight(group, d)
+    var panelTop = if (preferBelow) slot.bottom + GAP * d else slot.top - GAP * d - panelH
     panelTop = panelTop.coerceIn(top, maxOf(top, bottom - panelH))
     // el tag del precio manda: el panel se corre a la izquierda antes que meterse debajo
     val topeDerecha = if (!lastPriceTagRect.isEmpty &&
@@ -409,13 +473,13 @@ private fun PriceCombinedChart.drawBrokerDetail(
     canvas.drawRoundRect(rect, CORNER * d, CORNER * d, brokerChipPaint)
 
     var y = panelTop + padY + textH
-    for ((name, net, pct) in rows) {
+    for (row in rows) {
         brokerLabelPaint.textAlign = Paint.Align.LEFT
         brokerLabelPaint.color = BROKER_GRAY_INT
-        canvas.drawText(name, panelLeft + padX, y, brokerLabelPaint)
+        canvas.drawText(row.broker, panelLeft + padX, y, brokerLabelPaint)
         brokerLabelPaint.textAlign = Paint.Align.RIGHT
-        brokerLabelPaint.color = if (net.startsWith("-")) BROKER_RED_INT else BROKER_GREEN_INT
-        canvas.drawText("$net  $pct", panelRight - padX, y, brokerLabelPaint)
+        brokerLabelPaint.color = if (row.net.startsWith("-")) BROKER_RED_INT else BROKER_GREEN_INT
+        canvas.drawText("${row.net}  ${row.pct}", panelRight - padX, y, brokerLabelPaint)
         y += rowH
     }
     brokerLabelPaint.textAlign = Paint.Align.LEFT

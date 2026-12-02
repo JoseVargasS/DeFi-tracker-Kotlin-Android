@@ -419,6 +419,8 @@ internal class PriceCombinedChart(
     internal var onQuickOrderTap: (() -> Unit)? = null
     internal var brokerPositions: List<TradePosition> = emptyList()
     internal var brokerLivePrice: Double = 0.0
+    // DRY-RUN bloquea abrir y cerrar: el boton Cerrar del overlay se pinta apagado
+    internal var brokerDryRun: Boolean = true
     // nivel que el dedo propone mientras arrastra (una linea aparte, no toca las reales)
     internal var brokerProposal: BrokerProposal? = null
     // key del grupo con los botones BE/TP/SL y el panel de detalle abiertos

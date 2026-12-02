@@ -184,8 +184,9 @@ internal class ChartGestureController(
                         brokerTagTracking = true
                         invalidate()
                     }
-                    // BE y las × no se arrastran: abren su modal al soltar
-                    hit.kind == "BE" || hit.kind.endsWith("_DEL") || hit.kind == "OFF" -> brokerChipHit = hit
+                    // BE, Cerrar y las × no se arrastran: abren su modal al soltar
+                    hit.kind == "BE" || hit.kind == "CLOSE" ||
+                        hit.kind.endsWith("_DEL") || hit.kind == "OFF" -> brokerChipHit = hit
                     else -> {
                         brokerDrag = hit
                         brokerDragPrice = hit.level

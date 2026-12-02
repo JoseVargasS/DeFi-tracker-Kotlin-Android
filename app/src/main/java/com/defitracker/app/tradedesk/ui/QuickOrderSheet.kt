@@ -187,7 +187,7 @@ fun QuickOrderSheet(
             // cabecera: titulo y DRY-RUN (dorado) / REAL (rojo)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("Orden rápida · ${TradeSymbols.display(symbol)}", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                QuickDryRunToggle(dryRun) { on ->
+                DryRunToggle(dryRun) { on ->
                     if (on) viewModel.setDryRun(true) else realConfirm = true
                 }
             }
@@ -448,9 +448,10 @@ private fun QuickModeChip(modo: String, enabled: Boolean, onToggle: () -> Unit) 
     }
 }
 
-// DRY-RUN/REAL compacto: el Switch de Material no baja de 48 dp y tapaba el titulo
+// DRY-RUN/REAL compacto: el Switch de Material no baja de 48 dp y tapaba el titulo.
+// Compartido: tambien lo usa el modal de cierre del chart.
 @Composable
-private fun QuickDryRunToggle(dryRun: Boolean, onToggle: (Boolean) -> Unit) {
+internal fun DryRunToggle(dryRun: Boolean, onToggle: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             if (dryRun) "DRY-RUN" else "REAL",

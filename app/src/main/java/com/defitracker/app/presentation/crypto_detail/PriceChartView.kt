@@ -91,6 +91,7 @@ import com.defitracker.app.presentation.components.SheetSectionTitle
 import com.defitracker.app.presentation.crypto_detail.chart.*
 import com.defitracker.app.presentation.crypto_detail.sheets.*
 import com.defitracker.app.tradedesk.domain.TradeSymbols
+import com.defitracker.app.tradedesk.domain.model.TradePosition
 import com.defitracker.app.ui.theme.AppGold
 import com.defitracker.app.ui.theme.AppGreen
 import com.defitracker.app.ui.theme.AppRed
@@ -160,11 +161,16 @@ fun PriceChart(
             .distinctUntilChanged()
     }
     val brokerPositions by brokerPositionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tradeDryRun by remember {
+        tradeViewModel.state.dryRun
+    }.collectAsStateWithLifecycle(initialValue = true)
     // mismo precio que pinta el chart: el neto del tag y el ROI salen de aqui
     val brokerPrice = state.detail?.price?.toDoubleOrNull()
         ?: state.candles.lastOrNull()?.close
         ?: 0.0
     val brokerIntent = remember { mutableStateOf<BrokerLevelIntent?>(null) }
+    // posiciones del grupo a cerrar, con las cajas del modal empezando marcadas
+    val brokerClose = remember { mutableStateOf<List<TradePosition>?>(null) }
     DisposableEffect(tradeViewModel, tradeOwner, lifecycleOwner) {
         val lifecycle = lifecycleOwner.lifecycle
         var acquired = false
@@ -357,8 +363,18 @@ fun PriceChart(
                 priceChartRef.value = this
                 onQuickOrderTap = { showQuickOrder.value = true }
                 onBrokerLevelCommit = { groupKey, kind, price ->
-                    brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
-                    brokerProposal = if (kind == "BE" || kind.endsWith("_DEL")) null else BrokerProposal(groupKey, kind, price)
+                    if (kind == "CLOSE") {
+                        val grupo = brokerPositions.filter {
+                            TradeSymbols.canonical(it.symbol) == groupKey.substringBefore('|') &&
+                                it.side.uppercase() == groupKey.substringAfter('|')
+                        }
+                        if (grupo.isNotEmpty()) brokerClose.value = grupo
+                    } else {
+                        brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
+                        brokerProposal =
+                            if (kind == "BE" || kind.endsWith("_DEL")) null
+                            else BrokerProposal(groupKey, kind, price)
+                    }
                 }
                 // al completar el trazo se sale del modo colocacion solo
                 onFibLive = { id, next ->
@@ -459,10 +475,20 @@ fun PriceChart(
             chart.onQuickOrderTap = { showQuickOrder.value = true }
             chart.brokerPositions = brokerPositions
             chart.brokerLivePrice = brokerPrice
+            chart.brokerDryRun = tradeDryRun
             chart.onBrokerLevelCommit = { groupKey, kind, price ->
-                brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
-                chart.brokerProposal =
-                    if (kind == "BE" || kind.endsWith("_DEL")) null else BrokerProposal(groupKey, kind, price)
+                if (kind == "CLOSE") {
+                    val grupo = brokerPositions.filter {
+                        TradeSymbols.canonical(it.symbol) == groupKey.substringBefore('|') &&
+                            it.side.uppercase() == groupKey.substringAfter('|')
+                    }
+                    if (grupo.isNotEmpty()) brokerClose.value = grupo
+                } else {
+                    brokerIntent.value = brokerLevelIntentFor(groupKey, kind, price, brokerPositions)
+                    chart.brokerProposal =
+                        if (kind == "BE" || kind.endsWith("_DEL")) null
+                        else BrokerProposal(groupKey, kind, price)
+                }
             }
             chart.onBrokerLevelDrag = { groupKey, kind, price ->
                 chart.brokerProposal = BrokerProposal(groupKey, kind, price)
@@ -1318,6 +1344,24 @@ fun PriceChart(
                         invalidate()
                     }
                 }
+            )
+        }
+        // modal que confirma el cierre: una caja por posicion, todas marcadas
+        brokerClose.value?.let { positions ->
+            BrokerCloseDialog(
+                symbol = canonicalSymbol,
+                positions = positions,
+                dryRun = tradeDryRun,
+                onDismiss = { brokerClose.value = null },
+                onConfirm = { elegidas ->
+                    // closeSelected manda un job por broker: los dos cierres salen
+                    // juntos, no uno detras del otro
+                    tradeViewModel.closeSelected(elegidas)
+                    brokerClose.value = null
+                },
+                // apagar DRY-RUN aqui habilita el confirmar: salir a la mesa a
+                // buscarlo y volver para cerrar dos posiciones no tiene sentido
+                onDryRunChange = { tradeViewModel.setDryRun(it) }
             )
         }
         if (showQuickOrder.value) {
