@@ -366,13 +366,20 @@ private fun PositionRow(
                 value = "${TradeFormat.pnl(posicion.pnl)} USDT",
                 valueColor = pnlColor(posicion.pnl)
             )
+            // fee y funding con el signo del broker (+ entro plata, - salio) y su color,
+// como el PnL. MEXC y Bitunix los mandan en absoluto: un financiamiento recibido
+// ahi se ve rojo porque su signo se pierde en el cliente; BingX va firmado.
+val feeVisto = -posicion.fee
+            val fundingVisto = -posicion.funding
             TradeField(
-                label = "Fee · %mrg / pos",
-                value = if (posicion.fee > 0.0 || posicion.funding > 0.0) {
-                    "${TradeFormat.fee(posicion.fee)} USDT · funding ${TradeFormat.fee(posicion.funding)}"
-                } else {
-                    "—"
-                }
+                label = "Fee",
+                value = if (feeVisto != 0.0) "${TradeFormat.feeSigned(feeVisto)} USDT" else "—",
+                valueColor = if (feeVisto != 0.0) pnlColor(feeVisto) else TextGray
+            )
+            TradeField(
+                label = "Funding",
+                value = if (fundingVisto != 0.0) "${TradeFormat.feeSigned(fundingVisto)} USDT" else "—",
+                valueColor = if (fundingVisto != 0.0) pnlColor(fundingVisto) else TextGray
             )
             TradeField("TP / SL", "TP: Last=$tp    SL: Last=$sl")
             TradeField("Margen", posicion.marginMode.ifEmpty { "Aislado" })

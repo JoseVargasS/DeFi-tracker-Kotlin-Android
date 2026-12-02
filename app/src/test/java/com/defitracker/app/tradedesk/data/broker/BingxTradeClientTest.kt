@@ -104,6 +104,8 @@ class BingxTradeClientTest {
                     "\"positionId\":\"7\",\"updateTime\":1763000000000}]}"
             )
         )
+        // sin posiciones cerradas no habria income, pero si hay posicion se pide
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"data\":[]}"))
 
         val positions = client.positions()
 
@@ -117,6 +119,125 @@ class BingxTradeClientTest {
         assertEquals(10, position.leverage)
         assertEquals("Cruzado", position.marginMode)
         assertEquals("7", position.positionId)
+    }
+
+    @Test
+    fun `la tasa de funding viene del premium index publico`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":{\"symbol\":\"BTC-USDT\",\"markPrice\":69836.0," +
+                    "\"lastFundingRate\":\"0.00010000\",\"nextFundingTime\":1773907200000," +
+                    "\"fundingIntervalHours\":8}}"
+            )
+        )
+
+        val funding = client.funding("BTCUSDT")
+
+        assertEquals(0.0001, funding.rate, 1e-9)
+        assertEquals(1773907200.0, funding.nextAtSeconds, 0.0)
+        assertEquals(8, funding.cycleHours)
+        // el premiumIndex es publico: va sin firmar
+        val request = server.takeRequest()
+        assertEquals(null, request.getHeader("X-BX-APIKEY"))
+        assertTrue(request.path!!.contains("symbol=BTC-USDT"))
+        assertTrue(request.path!!.contains("signature=").not())
+    }
+
+    @Test
+    fun `el fee y el funding de la posicion se suman del income`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"positionAmt\":0.5," +
+                    "\"avgPrice\":60000,\"markPrice\":60100,\"unrealizedProfit\":10," +
+                    "\"positionSide\":\"LONG\",\"positionId\":\"7\",\"marginMode\":\"ISOLATED\"," +
+                    "\"updateTime\":1763000000000}]}"
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[" +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRADING_FEE\",\"income\":\"-0.12\"," +
+                    "\"asset\":\"USDT\",\"time\":1763000000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"FUNDING_FEE\",\"income\":\"0.63539994\"," +
+                    "\"asset\":\"USDT\",\"time\":1763000000000}," +
+                    // otros tipos de flujo no son costo de la posicion
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRANSFER\",\"income\":\"900\"," +
+                    "\"asset\":\"USDT\",\"time\":1763000000000}]}"
+            )
+        )
+
+        val position = client.positions().first()
+
+        // convenio de costo: la comision pagada es positiva y el financiamiento
+        // recibido queda negativo (suma al neto), igual que MEXC y Bitunix
+        assertEquals(0.12, position.fee, 1e-9)
+        assertEquals(-0.63539994, position.funding, 1e-9)
+        // el income se pidio firmado, por el par y con tope de filas (la primera
+        // consulta de la tanda es la de posiciones)
+        server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("/openApi/swap/v2/user/income", request.path?.substringBefore('?'))
+        assertEquals("bxKey", request.getHeader("X-BX-APIKEY"))
+        assertTrue(request.path!!.contains("symbol=BTC-USDT"))
+        assertTrue(request.path!!.contains("limit=1000"))
+    }
+
+    @Test
+    fun `la suma arranca del ultimo cierre del lado opuesto`() = runBlocking {
+        // posicion SHORT: el cierre del largo anterior es la frontera. Lo de
+        // antes es de la posicion vieja (financiacion y su comision de cierre),
+        // lo de despues es de esta (comision de apertura y su financiacion).
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"positionAmt\":-0.5," +
+                    "\"avgPrice\":60000,\"markPrice\":60100,\"unrealizedProfit\":10," +
+                    "\"positionSide\":\"SHORT\",\"positionId\":\"7\",\"marginMode\":\"ISOLATED\"," +
+                    "\"updateTime\":1763000000000}]}"
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[" +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"FUNDING_FEE\",\"income\":\"0.2\"," +
+                    "\"asset\":\"USDT\",\"time\":1762900000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRADING_FEE\",\"income\":\"-0.99\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Position closing fee\",\"time\":1762950000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"REALIZED_PNL\",\"income\":\"0.05\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Close Long\",\"time\":1762950000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRADING_FEE\",\"income\":\"-0.12\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Position opening fee\",\"time\":1763000000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"FUNDING_FEE\",\"income\":\"0.5\"," +
+                    "\"asset\":\"USDT\",\"time\":1763000000000}]}"
+            )
+        )
+
+        val position = client.positions().first()
+
+        // solo lo posterior al cierre del largo, y la fila del borde (la comision
+        // de cierre de la posicion vieja) queda fuera
+        assertEquals(0.12, position.fee, 1e-9)
+        assertEquals(-0.5, position.funding, 1e-9)
+    }
+
+    @Test
+    fun `si el income falla la posicion se lee igual`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"positionAmt\":0.5," +
+                    "\"avgPrice\":60000,\"markPrice\":60100,\"unrealizedProfit\":10," +
+                    "\"positionSide\":\"LONG\",\"positionId\":\"7\",\"marginMode\":\"ISOLATED\"," +
+                    "\"updateTime\":1763000000000}]}"
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody("{\"code\":\"100419\",\"msg\":\"ip not authorized\"}")
+        )
+
+        val positions = client.positions()
+
+        assertEquals(1, positions.size)
+        assertEquals(0.0, positions.first().fee, 0.0)
+        assertEquals(0.0, positions.first().funding, 0.0)
     }
 
     @Test

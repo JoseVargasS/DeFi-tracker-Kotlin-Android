@@ -352,7 +352,7 @@ private fun PriceCombinedChart.drawBrokerButtons(
 private data class BrokerDetailRow(val broker: String, val net: String, val pct: String)
 
 private fun brokerDetailHeight(group: BrokerGroup, d: Float): Float =
-    (group.positions.size + 2) * DETAIL_TEXT * d * 1.5f + 2f * PAD_Y * d
+    (group.positions.size + 3) * DETAIL_TEXT * d * 1.5f + 2f * PAD_Y * d
 
 // Boton de cierre, junto al tag y solo con el tag expandido. Va del lado opuesto al
 // panel de detalle: si los dos caen al mismo lado, el panel (que es mas grande) tapa
@@ -432,8 +432,13 @@ private fun PriceCombinedChart.drawBrokerDetail(
         )
     }
     val base = "Margen total " + TradeFormat.usdt(group.initialMargin)
-    // el costo del grupo: fee + funding de todos, no el desglose
-    val feeTotal = "Costo total " + TradeFormat.fee(group.fee + group.funding)
+    // con el signo del broker: + entro plata, - salio, y color como el neto.
+    // MEXC y Bitunix llegan en absoluto (un financiamiento recibido se ve rojo);
+    // BingX va firmado desde su income y queda exacto.
+    val financiacion = -group.funding
+    val comision = -group.fee
+    val textoFinanciacion = "Financiación " + TradeFormat.feeSigned(financiacion)
+    val textoComision = "Comisión " + TradeFormat.feeSigned(comision)
     val textH = DETAIL_TEXT * d
     val padX = PAD_X * d
     val padY = PAD_Y * d
@@ -450,7 +455,8 @@ private fun PriceCombinedChart.drawBrokerDetail(
     val panelW = maxOf(
         nameW + columnGap + numW + 2f * padX,
         brokerLabelPaint.measureText(base) + 2f * padX,
-        brokerLabelPaint.measureText(feeTotal) + 2f * padX
+        brokerLabelPaint.measureText(textoFinanciacion) + 2f * padX,
+        brokerLabelPaint.measureText(textoComision) + 2f * padX
     )
     val panelH = brokerDetailHeight(group, d)
     var panelTop = if (preferBelow) slot.bottom + GAP * d else slot.top - GAP * d - panelH
@@ -485,7 +491,12 @@ private fun PriceCombinedChart.drawBrokerDetail(
     brokerLabelPaint.textAlign = Paint.Align.LEFT
     brokerLabelPaint.color = BROKER_GRAY_INT
     canvas.drawText(base, panelLeft + padX, y, brokerLabelPaint)
-    canvas.drawText(feeTotal, panelLeft + padX, y + rowH, brokerLabelPaint)
+    y += rowH
+    brokerLabelPaint.color = if (financiacion >= 0.0) BROKER_GREEN_INT else BROKER_RED_INT
+    canvas.drawText(textoFinanciacion, panelLeft + padX, y, brokerLabelPaint)
+    y += rowH
+    brokerLabelPaint.color = if (comision >= 0.0) BROKER_GREEN_INT else BROKER_RED_INT
+    canvas.drawText(textoComision, panelLeft + padX, y, brokerLabelPaint)
 }
 
 private fun PriceCombinedChart.drawBrokerBorder(

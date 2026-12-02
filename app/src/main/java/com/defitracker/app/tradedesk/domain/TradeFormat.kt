@@ -32,6 +32,10 @@ object TradeFormat {
 
     fun fee(value: Double): String = String.format(Locale.US, "%.4f", safe(value))
 
+    // fee/funding con el signo del broker: + entro plata, - salio. Se pinta con
+    // color por signo, igual que el PnL.
+    fun feeSigned(value: Double): String = String.format(Locale.US, "%+,.4f", safe(value))
+
     fun usdt(value: Double, sign: Boolean = false): String =
         if (sign) String.format(Locale.US, "%+,.2f", safe(value))
         else String.format(Locale.US, "%,.2f", safe(value))

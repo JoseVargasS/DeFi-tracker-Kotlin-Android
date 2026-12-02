@@ -64,7 +64,7 @@ con claves del usuario.
 | `broker/TradeBrokerClient.kt` | Interfaz común de los tres clientes privados |
 | `broker/MexcTradeClient.kt` | MEXC: firmas, `externalOid` de 24 hex, órdenes por contratos |
 | `broker/BitunixTradeClient.kt` | Bitunix: **todas** las llamadas firmadas (`signedGet`), stops en dos registros |
-| `broker/BingxTradeClient.kt` | BingX: `POST` **sin** `Content-Type: application/json`, condicionales |
+| `broker/BingxTradeClient.kt` | BingX: `POST` **sin** `Content-Type: application/json`, condicionales, y el fee/funding de la posición sumados de `/user/income` (`/positions` no los trae; ver §8) |
 | `broker/TradeSigners.kt` | HMAC/firmas por broker (contrato testeado) |
 | `broker/TradeHttp.kt` | Cliente OkHttp de la mesa (timeouts, `retryOnConnectionFailure(false)` en MEXC) |
 | `broker/TradeJson.kt` | Parseo tolerante (`data` como objeto **o** lista suelta) |
@@ -358,8 +358,27 @@ reporta el broker en su mark price. **Un solo tag por (par, lado)**: con dos bro
 par el neto se suma y la entrada es el promedio ponderado por monedas. El tag muestra
 `SHORT 8x` arriba y el neto con su % abajo, donde
 
-    neto = PnL en vivo − fee − funding          (BingX manda las dos en 0: su neto sale bruto)
+    neto = PnL en vivo − fee − funding          (MEXC y Bitunix los mandan en la fila de la
+                                             posicion; BingX no, y su cliente los suma de
+                                             su endpoint de income, ver §2)
     %    = neto / margen inicial × 100          (margen inicial = nocional / apalancamiento)
+
+**BingX no manda fee ni funding en `/openApi/swap/v2/user/positions`** (verificado contra su doc:
+la respuesta trae margen, mark price, PnL y liquidez, y nada de costos), así que su cliente suma
+los dos de `/openApi/swap/v2/user/income`, donde llegan como eventos `FUNDING_FEE` y
+`TRADING_FEE` con signo (− = se pagó). Esos eventos **no traen `positionId`**, así que la suma
+arranca del **último cierre del lado opuesto** anterior a la primera vista (las filas
+`REALIZED_PNL` con `Close Long`/`Close Short` marcan la frontera): en modo de una vía todo lo
+posterior es de esta posición, y así se reproduce lo que muestra la app de BingX (verificado en
+device contra una posición real: `Funding +0.8295` y `Fee −0.9970`, iguales a su income). Sin
+ningún cierre en la ventana, todo el historial del par es de esta posición. El income se re-lee
+cada 30 s mientras el poller de posiciones pasa cada 3 s, y si falla la posición se lee igual con
+los dos en 0. **Límites conocidos**: un cierre parcial de esta misma posición anterior a la
+primera vista adelanta el ancla y pierde el financiamiento de ese tramo; en modo cobertura
+(largo y corto a la vez) los eventos de la otra vía se mezclan. La fila de la Trading Zone y el
+panel del chart pintan fee y funding **con signo y color** (verde = entró plata, rojo = salió),
+igual que el PnL. La tasa vigente y el próximo cobro salen del `premiumIndex` público (antes el
+chip de funding de BingX estaba en 0 porque no había endpoint conocido).
 
 El margen **depositado** (`TradePosition.margin`, el que se agrega para alejar la liquidación) no
 entra en esa cuenta: usarlo daba −2,87 % donde Bitunix y BingX dicen −5,76 %. Tocar el tag abre,
@@ -401,7 +420,7 @@ la prueba se cuelga.
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **221 tests de la mesa** (de 480 totales en la suite, última verificación 2026-12-02).
+Todos en JVM, sin Robolectric. **225 tests de la mesa** (de 484 totales en la suite, última verificación 2026-12-02).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -423,7 +442,7 @@ Todos en JVM, sin Robolectric. **221 tests de la mesa** (de 480 totales en la su
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `presentation.crypto_detail.chart.BrokerGroupsTest` / `BrokerTagLayoutTest` / `BrokerLevelStagingTest` | 6 / 8 / 5 | Neto sumado y entrada ponderada, ROI del grupo; colocación del tag y codo; nivel optimista del TP/SL |
-| `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
+| `data.broker.BingxTradeClientTest` | 9 | Firmas, condicionales, tasa del premiumIndex y fee/funding del income con su ancla de cierre |
 | `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |
 | `data.broker.TradeSignersTest` | 4 | Firmas idénticas al escritorio |
 | `session.TradePollingTest` | 4 | Backoff y edad del precio |

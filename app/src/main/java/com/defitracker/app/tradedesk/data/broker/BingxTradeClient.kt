@@ -20,6 +20,7 @@ import com.defitracker.app.tradedesk.domain.model.TradeTicker
 import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
@@ -41,6 +42,12 @@ class BingxTradeClient(
     private val contractRows = ConcurrentHashMap<String, JsonObject>()
     // Apalancamiento ya puesto por par y lado (60 s).
     private val leverageCache = ConcurrentHashMap<String, Pair<Int, Long>>()
+    // Ancla por posicion ("simbolo|positionId"): la primera vez que se la vio,
+    // con la hora pisada. Vive mientras la sesion: si el proceso muere se pierde
+    // y el ancla arranca de nuevo (el financiamiento anterior no se recupera).
+    private val anclas = ConcurrentHashMap<String, Long>()
+    // Sumas de fee y funding por posicion, con su hora de lectura.
+    private val incomeCache = ConcurrentHashMap<String, EntradaCostos>()
 
     // ------------------------------------------------------------------ firma
     private fun signedParams(params: Map<String, Any?>): Map<String, String> =
@@ -129,7 +136,7 @@ class BingxTradeClient(
     // ---------------------------------------------------------------- privado
     suspend fun positions(): List<TradePosition> {
         val response = get("/openApi/swap/v2/user/positions", signedParams(emptyMap()), headers())
-        return data(response)?.rows().orEmpty().mapNotNull { row ->
+        val posiciones = data(response)?.rows().orEmpty().mapNotNull { row ->
             val amount = row.num("positionAmt", "positionAmount")
             if (amount == 0.0) return@mapNotNull null
             val side = row.str("positionSide").uppercase().ifEmpty {
@@ -155,6 +162,91 @@ class BingxTradeClient(
                 openedAt = row.num("updateTime", "createTime").toLong()
             )
         }
+        return conCostos(posiciones)
+    }
+
+    // `/positions` no manda fee ni funding: viven en el income como eventos
+    // FUNDING_FEE / TRADING_FEE. Como no traen positionId, la suma arranca del
+    // ultimo cierre del lado opuesto anterior a la primera vista: en modo de una
+    // viaja todo lo de despues es de esta posicion (verificado contra la app de
+    // BingX: reproduce su "Tarifa de financiacion" y sus "Tarifas"). Sin ningun
+    // cierre en la ventana, todo el historial del par es de esta posicion.
+    // shortcut: un cierre parcial de esta misma posicion anterior a la primera
+    // vista adelanta el ancla y pierde el financiamiento de ese tramo; y en modo
+    // cobertura (largo y corto a la vez) los eventos de la otra viaja se mezclan.
+    // El income se pide como maximo una vez por COSTOS_TTL_MS: el poller pasa
+    // cada 3 s. Un fallo del income deja los dos en 0: la posicion se lee igual.
+    private suspend fun conCostos(posiciones: List<TradePosition>): List<TradePosition> {
+        if (posiciones.isEmpty()) {
+            synchronized(anclas) {
+                anclas.keys.clear()
+                incomeCache.keys.clear()
+            }
+            return posiciones
+        }
+        val ahora = clock()
+        synchronized(anclas) {
+            val vivas = posiciones.map { "${it.symbol}|${it.positionId}" }.toSet()
+            anclas.keys.retainAll(vivas)
+            incomeCache.keys.retainAll(vivas)
+            vivas.forEach { clave -> anclas.getOrPut(clave) { ahora } }
+        }
+        return posiciones.map { posicion ->
+            val clave = "${posicion.symbol}|${posicion.positionId}"
+            val primeraVez = synchronized(anclas) { anclas[clave] } ?: return@map posicion
+            val costos = costos(clave, posicion.symbol, posicion.side, primeraVez)
+            // convenio de costo (igual que MEXC y Bitunix): lo pagado es positivo
+            // y suma al neto; el financiamiento recibido queda negativo y tambien.
+            posicion.copy(fee = -costos.fee, funding = -costos.funding)
+        }
+    }
+
+    private suspend fun costos(
+        clave: String,
+        symbol: String,
+        side: String,
+        primeraVez: Long
+    ): BingxCostos {
+        incomeCache[clave]?.let { entrada ->
+            if (clock() - entrada.at < COSTOS_TTL_MS) return entrada.costos
+        }
+        val resultado = try {
+            val response = get(
+                "/openApi/swap/v2/user/income",
+                signedParams(mapOf("symbol" to TradeSymbols.bingx(symbol), "limit" to 1000)),
+                headers()
+            )
+            val filas = data(response)?.rows().orEmpty()
+            val contrario = if (side.equals("SHORT", ignoreCase = true)) "LONG" else "SHORT"
+            // el cierre del lado opuesto es la frontera: su propia comision de
+            // cierre cae en el mismo instante, por eso la fila del borde se excluye
+            val ancla = filas
+                .filter { it.str("incomeType").uppercase() == "REALIZED_PNL" }
+                .filter {
+                    val info = it.str("info")
+                    info.contains("close", ignoreCase = true) && info.contains(contrario, ignoreCase = true)
+                }
+                .map { it.num("time").toLong() }
+                .filter { it <= primeraVez }
+                .maxOrNull()
+                ?: 0L
+            var funding = 0.0
+            var fee = 0.0
+            for (row in filas) {
+                if (row.num("time").toLong() <= ancla) continue
+                when (row.str("incomeType").uppercase()) {
+                    "FUNDING_FEE" -> funding += row.num("income")
+                    "TRADING_FEE" -> fee += row.num("income")
+                }
+            }
+            BingxCostos(funding, fee)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            BingxCostos(0.0, 0.0)
+        }
+        incomeCache[clave] = EntradaCostos(resultado, clock())
+        return resultado
     }
 
     suspend fun openOrders(): List<TradeOpenOrder> {
@@ -223,8 +315,23 @@ class BingxTradeClient(
         }
     }
 
-    // BingX no expone la tasa de funding en un endpoint publico simple.
-    suspend fun funding(symbol: String): TradeFunding = TradeFunding(0.0, 0.0, 8)
+    // BingX si publica la tasa: el premiumIndex es publico y trae la tasa vigente,
+    // el proximo cobro y el ciclo. (V) docs/TRADE_DESK.md §2
+    suspend fun funding(symbol: String): TradeFunding {
+        val data = getData(
+            "/openApi/swap/v2/quote/premiumIndex",
+            mapOf(
+                "symbol" to TradeSymbols.bingx(symbol),
+                "timestamp" to clock().toString()
+            ),
+            signed = false
+        ) ?: return TradeFunding(0.0, 0.0, 8)
+        return TradeFunding(
+            rate = data.num("lastFundingRate"),
+            nextAtSeconds = data.num("nextFundingTime") / 1000.0,
+            cycleHours = data.num("fundingIntervalHours", default = 8.0).toInt()
+        )
+    }
 
     // ------------------------------------------------------------------ escritura
     // Cantidad que se enviaria con ese nocional (DRY-RUN y resumen).
@@ -549,4 +656,14 @@ class BingxTradeClient(
         val text = value.trim().uppercase().removeSuffix("X")
         return text.toDoubleOrNull()?.toInt() ?: 1
     }
+
+    private companion object {
+        // el income se re-lee cada 30 s: el poller de posiciones pasa cada 3 s
+        const val COSTOS_TTL_MS = 30_000L
+    }
 }
+
+// Sumas de fee y funding tal cual vienen del income (con signo: - = se pago).
+private data class BingxCostos(val funding: Double, val fee: Double)
+
+private data class EntradaCostos(val costos: BingxCostos, val at: Long)

@@ -38,7 +38,8 @@ object TradePnl {
         if (position.leverage > 0) position.notional / position.leverage else 0.0
 
     // Neto para la vista: PnL menos comision y funding, que es lo que queda en la cuenta.
-    // BingX no manda los dos en la fila de la posicion: ahi el numero sale bruto.
+    // BingX no los manda en la fila de la posicion: su cliente los suma de su endpoint
+    // de income, asi los tres brokers entran con el mismo convenio (costo positivo).
     fun net(position: TradePosition, price: Double): Double =
         live(position, price) - position.fee - position.funding
 
