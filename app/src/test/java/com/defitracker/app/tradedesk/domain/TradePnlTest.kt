@@ -84,4 +84,31 @@ class TradePnlTest {
     fun `el roi coincide con el del broker`() {
         assertEquals(-5.7609, TradePnl.roiPct(bitunix(), 59_351.8)!!, 0.001)
     }
+
+    @Test
+    fun `lo que se pinta lleva el signo de la app del broker`() {
+        // BingX y Bitunix firman como el income: comision pagada en rojo y
+        // financiamiento recibido en verde, igual que en sus apps
+        assertEquals(-0.997, TradePnl.visto(TradeBrokers.BINGX, 0.997), 1e-9)
+        assertEquals(0.635, TradePnl.visto(TradeBrokers.BINGX, -0.635), 1e-9)
+        assertEquals(-0.635, TradePnl.visto(TradeBrokers.BITUNIX, 0.635), 1e-9)
+        // MEXC lo manda como costo positivo: se pide tal cual
+        assertEquals(0.12, TradePnl.visto(TradeBrokers.MEXC, 0.12), 1e-9)
+    }
+
+    @Test
+    fun `un financiamiento recibido suma al neto`() {
+        // Bitunix lo manda firmado (+0,6354 = te pagaron): guardado como costo
+        // negativo, el neto lo suma en vez de restarlo
+        val position = bitunix(fee = 0.0, funding = -0.6354)
+        val conCero = bitunix(fee = 0.0, funding = 0.0)
+
+        assertEquals(
+            TradePnl.net(conCero, 59_351.8) + 0.6354,
+            TradePnl.net(position, 59_351.8),
+            1e-9
+        )
+        // y se pinta positivo, como la app de Bitunix
+        assertEquals(0.6354, TradePnl.visto(TradeBrokers.BITUNIX, position.funding), 1e-9)
+    }
 }

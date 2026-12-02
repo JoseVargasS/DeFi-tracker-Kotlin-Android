@@ -1,5 +1,6 @@
 package com.defitracker.app.tradedesk.domain
 
+import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.model.TradePosition
 
 // Cuentas del historial, fuera de la vista.
@@ -36,6 +37,14 @@ object TradePnl {
     // en esa cuenta (verificado contra Bitunix y BingX: 1.994,22 / 8 = 249,28 y su ROI).
     fun initialMargin(position: TradePosition): Double =
         if (position.leverage > 0) position.notional / position.leverage else 0.0
+
+    // Lo que la app del broker muestra, con su signo. Cada broker firma a su modo:
+    // BingX y Bitunix como el income (- = salio la plata, + = entro), verificado
+    // en device; MEXC como costo positivo. Guardado todo en convenio de costo
+    // para el neto (ver `net`), aca se vuelve al signo del broker para pintar:
+    // verde = entro plata, rojo = salio.
+    fun visto(exchange: String, costo: Double): Double =
+        if (exchange == TradeBrokers.BINGX || exchange == TradeBrokers.BITUNIX) -costo else costo
 
     // Neto para la vista: PnL menos comision y funding, que es lo que queda en la cuenta.
     // BingX no los manda en la fila de la posicion: su cliente los suma de su endpoint

@@ -146,6 +146,26 @@ class BitunixTradeClientTest {
         assertEquals(0.83, position.pnl, 1e-9)
         assertEquals(0.02, position.fee, 1e-9)
         assertEquals(0.01, position.funding, 1e-9)
+    }
+
+    @Test
+    fun `un financiamiento recibido queda negativo en el convenio de costo`() = runBlocking {
+        // verificado en device: Bitunix lo manda firmado, +0,6354 = te pagaron
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTCUSDT\",\"side\":\"SELL\",\"qty\":0.5," +
+                    "\"avgOpenPrice\":60000,\"markPrice\":60100,\"unrealizedPNL\":10," +
+                    "\"leverage\":10,\"liqPrice\":68000,\"positionId\":9,\"fee\":-0.99711024," +
+                    "\"funding\":0.6353999434272,\"ctime\":\"1763000000000\"}]}"
+            )
+        )
+
+        val position = client.positions().first()
+
+        // costo: la comision pagada es positiva y lo recibido negativo, para que
+        // el neto reste lo uno y sume lo otro
+        assertEquals(0.99711024, position.fee, 1e-9)
+        assertEquals(-0.6353999434272, position.funding, 1e-9)
         assertEquals("9", position.positionId)
     }
 

@@ -152,8 +152,12 @@ class BitunixTradeClient(
                 tp = 0.0,
                 sl = 0.0,
                 positionId = row.str("positionId").ifEmpty { row.str("id") },
-                fee = abs(row.num("fee", "totalFee")),
-                funding = abs(row.num("funding")),
+                // Bitunix firma los dos como el income: negativo = se pago,
+                // positivo = entro (verificado en device: fee -0,9971 cobrada y
+                // funding +0,6354 recibido). Se pasan al convenio de costo del
+                // resto de la app (positivo = pagado) para que el neto reste.
+                fee = -row.num("fee", "totalFee"),
+                funding = -row.num("funding"),
                 margin = row.num("margin", "im", "marginAmount"),
                 openedAt = row.num("ctime", "createTime").toLong()
             )

@@ -40,6 +40,7 @@ import com.defitracker.app.tradedesk.domain.TradeBrokers
 import com.defitracker.app.tradedesk.domain.TradeDates
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeForms
+import com.defitracker.app.tradedesk.domain.TradePnl
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.model.OperationRow
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
@@ -366,11 +367,10 @@ private fun PositionRow(
                 value = "${TradeFormat.pnl(posicion.pnl)} USDT",
                 valueColor = pnlColor(posicion.pnl)
             )
-            // fee y funding con el signo del broker (+ entro plata, - salio) y su color,
-// como el PnL. MEXC y Bitunix los mandan en absoluto: un financiamiento recibido
-// ahi se ve rojo porque su signo se pierde en el cliente; BingX va firmado.
-val feeVisto = -posicion.fee
-            val fundingVisto = -posicion.funding
+            // fee y funding como los muestra la app del broker (su signo) y con color, como
+// el PnL: BingX firma el income, MEXC y Bitunix lo mandan como costo positivo.
+val feeVisto = TradePnl.visto(posicion.exchange, posicion.fee)
+            val fundingVisto = TradePnl.visto(posicion.exchange, posicion.funding)
             TradeField(
                 label = "Fee",
                 value = if (feeVisto != 0.0) "${TradeFormat.feeSigned(feeVisto)} USDT" else "—",

@@ -432,11 +432,10 @@ private fun PriceCombinedChart.drawBrokerDetail(
         )
     }
     val base = "Margen total " + TradeFormat.usdt(group.initialMargin)
-    // con el signo del broker: + entro plata, - salio, y color como el neto.
-    // MEXC y Bitunix llegan en absoluto (un financiamiento recibido se ve rojo);
-    // BingX va firmado desde su income y queda exacto.
-    val financiacion = -group.funding
-    val comision = -group.fee
+    // como los muestra cada broker (su signo), sumado por posicion: BingX firma el
+    // income, MEXC y Bitunix lo mandan como costo positivo. Color como el neto.
+    val financiacion = group.positions.sumOf { TradePnl.visto(it.exchange, it.funding) }
+    val comision = group.positions.sumOf { TradePnl.visto(it.exchange, it.fee) }
     val textoFinanciacion = "Financiación " + TradeFormat.feeSigned(financiacion)
     val textoComision = "Comisión " + TradeFormat.feeSigned(comision)
     val textH = DETAIL_TEXT * d

@@ -363,6 +363,14 @@ par el neto se suma y la entrada es el promedio ponderado por monedas. El tag mu
                                              su endpoint de income, ver §2)
     %    = neto / margen inicial × 100          (margen inicial = nocional / apalancamiento)
 
+**El signo de fee y funding lo manda cada broker a su modo** (verificado en device contra
+respuestas reales): BingX y Bitunix los firman como el income (− = salió la plata, + = entró);
+MEXC los manda como costo positivo. Los tres se guardan en la app en **convenio de costo**
+(positivo = pagado) para que `net = PnL − fee − funding` reste lo uno y sume lo otro, y
+`TradePnl.visto` devuelve el signo de la app del broker para pintar: verde = entró plata,
+rojo = salió. Bitunix antes los guardaba en `abs()`, que convertía un financiamiento recibido
+en costo: el neto restaba plata que te pagaron.
+
 **BingX no manda fee ni funding en `/openApi/swap/v2/user/positions`** (verificado contra su doc:
 la respuesta trae margen, mark price, PnL y liquidez, y nada de costos), así que su cliente suma
 los dos de `/openApi/swap/v2/user/income`, donde llegan como eventos `FUNDING_FEE` y
@@ -420,7 +428,7 @@ la prueba se cuelga.
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **225 tests de la mesa** (de 484 totales en la suite, última verificación 2026-12-02).
+Todos en JVM, sin Robolectric. **228 tests de la mesa** (de 487 totales en la suite, última verificación 2026-12-02).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -432,7 +440,7 @@ Todos en JVM, sin Robolectric. **225 tests de la mesa** (de 484 totales en la su
 | `data.broker.TradeMarginModePayloadTest` | 8 | Modo de margen de Bitunix/BingX: leer, cambiar, valores por broker, error visible |
 | `domain.TradeFormsTest` | 8 | Validación de la tarjeta y volumen de cierre |
 | `domain.TradeOperationsTest` | 8 | Agrupación de operaciones |
-| `data.broker.BitunixTradeClientTest` | 8 | Firmas, ticker como lista suelta, stops |
+| `data.broker.BitunixTradeClientTest` | 9 | Firmas, ticker como lista suelta, stops, fee/funding firmados por el broker |
 | `controller.TradeControllerTest` | 8 | Abrir/cerrar dry y real, resultado incierto, **cierre de dos brokers en paralelo** |
 | `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
