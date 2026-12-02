@@ -247,6 +247,10 @@ fun CryptoDetailScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    // el timeframe elegido, al lado del par: uno no deberia tener que
+                    // buscar abajo para saber en qué temporal está
+                    Spacer(modifier = Modifier.width(6.dp))
+                    ChartIntervalBadge(state.selectedInterval)
                     Spacer(modifier = Modifier.weight(1f))
                     // campanita de alertas LONG/SHORT de este par
                     Box(contentAlignment = Alignment.Center) {
