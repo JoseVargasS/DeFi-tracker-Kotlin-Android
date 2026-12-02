@@ -364,12 +364,16 @@ par el neto se suma y la entrada es el promedio ponderado por monedas. El tag mu
 El margen **depositado** (`TradePosition.margin`, el que se agrega para alejar la liquidación) no
 entra en esa cuenta: usarlo daba −2,87 % donde Bitunix y BingX dicen −5,76 %. Tocar el tag abre,
 a su izquierda, los botones punteados `BE TP SL` (TP verde, SL rojo, BE gris apagado o celeste
-cuando el precio ya pasó la entrada) y, justo debajo, el detalle por broker con `Margen …` y
-`Fee total …` (el funding va sumado al fee: al usuario le importa el costo total). En la línea de
+cuando el precio ya pasó la entrada) y, justo debajo, un cuadro angosto con una fila por broker
+(`Bitunix +1.23 2.45%`) y abajo `Margen total …` y `Costo total …` (el funding va sumado al fee:
+al usuario le importa el costo total, no el desglose). El botón `Cerrar` va en el lado opuesto a
+ese cuadro —los dos al mismo lado y el cuadro tapa el botón—. En la línea de
 cada nivel se ven **siempre** el precio y su etiqueta `TP`/`SL`; la `×` de borrar vive ahí mismo,
 a la derecha del precio, y solo aparece cuando ese nivel fue tocado (su línea, su precio, su
 etiqueta o el tag de la posición), desapareciendo con el siguiente toque afuera: borrar no es un
 roce. Si la entrada queda fuera del pane el tag se pega al borde con un codo hacia el precio.
+El tag es de **tres líneas** (`SHORT 8x` / neto / %) para no tapar el chart, y la cabecera lleva
+el timeframe elegido al lado del par.
 
 `TP`/`SL` se arrastran (o se tocan para partir del 1% de la entrada); al soltar sale el **modal de
 confirmación** `TP · BTCUSDT` con un renglón por broker y el aviso de que se envía al broker
@@ -380,11 +384,24 @@ confirmado se pinta de inmediato (`BrokerLevelStaging`) y se suelta cuando el po
 a los 20 s. Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posiciones
 reales.
 
+**Cerrar desde el chart.** El cuarto botón del tag, `Cerrar`, abre un modal con una caja por
+posición del grupo, todas marcadas; el confirma manda `TradeViewModel.closeSelected`. Ese camino
+lanza **un job por broker y los brokers salen en paralelo**, en fila dentro de cada broker para
+respetar su `TradeRateGate`: en fila entre brokers el cierre de Bitunix + BingX pagaba los dos
+tiempos de red uno detrás del otro. El candado de `TradeBusy` cubre el lote entero y un fallo de
+transporte sigue siendo resultado desconocido (se consulta, no se reenvía). Con DRY-RUN el botón
+se pinta apagado pero sigue abriendo el modal, que lleva su propio interruptor de DRY-RUN (el
+mismo `DryRunToggle` compacto de la orden rápida): apagarlo ahí mismo enciende el confirmar, y
+mientras esté prendido no se cierra nada. Un botón que no hace nada al tocarlo escondería la
+función entera, y el DRY-RUN arranca prendido en cada sesión. `TradeControllerTest` lo guarda
+con un gateway que no contesta el cierre de un broker hasta que el otro esté en vuelo: en fila,
+la prueba se cuelga.
+
 ---
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **220 tests de la mesa** (de 478 totales en la suite, última verificación 2026-12-01).
+Todos en JVM, sin Robolectric. **221 tests de la mesa** (de 480 totales en la suite, última verificación 2026-12-02).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -397,7 +414,7 @@ Todos en JVM, sin Robolectric. **220 tests de la mesa** (de 478 totales en la su
 | `domain.TradeFormsTest` | 8 | Validación de la tarjeta y volumen de cierre |
 | `domain.TradeOperationsTest` | 8 | Agrupación de operaciones |
 | `data.broker.BitunixTradeClientTest` | 8 | Firmas, ticker como lista suelta, stops |
-| `controller.TradeControllerTest` | 7 | Abrir/cerrar dry y real, resultado incierto |
+| `controller.TradeControllerTest` | 8 | Abrir/cerrar dry y real, resultado incierto, **cierre de dos brokers en paralelo** |
 | `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |

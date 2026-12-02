@@ -591,6 +591,8 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 | `chart/BrokerTagLayout.kt` | places the tag on its line, moves it out of the price tag's way and returns the leader elbow (pure). |
 | `chart/BrokerLevelStaging.kt` | keeps a just-confirmed TP/SL drawn until the 3 s poller reflects it (20 s cap, pure with an injectable clock). |
 | `chart/BrokerLevelDialog.kt` | the confirmation modal and the single write entry (`applyBrokerLevel`) for TP/SL/BE/delete. |
+| `chart/BrokerCloseDialog.kt` | the close confirmation: one checkbox row per position of the group, all checked. |
+| `presentation/crypto_detail/ChartHeaderBadges.kt` | the interval badge in the chart header, so the selected timeframe is always visible. |
 | `chart/SmcOverlayRenderer.kt` | SMC zones, tags, liquidity/equilibrium labels, ratio formatting. |
 | `chart/VolumeOverlayRenderer.kt` | normal volume, taker volume, volume-profile overlays. |
 | `chart/RangeSelectionRenderer.kt` | measurement rendering and hit testing. |

@@ -236,6 +236,16 @@ These are the rules; the file map, flows, cadences and verification recipes are 
   the `×` is not — it appears only once that level was touched (its line, its price, its label
   or the position tag) and disappears on the next tap outside. The modal warns that TP/SL/BE
   reach the broker even when DRY-RUN is on.
+- `Cerrar` on the chart overlay is a fourth chip, visible only with the tag tapped, placed on
+  the side away from the live-price tag. Its modal lists every position of the group with a
+  checkbox, all checked, and confirms through `TradeViewModel.closeSelected` — never a direct
+  client. **A batch of closes runs one job per broker, in parallel**, serial inside a broker by
+  `TradeRateGate`; a sequential close pays both exchanges' network latency one after the other,
+  which is not acceptable for a close. Under DRY-RUN the chip paints greyed but still opens
+  the modal, which carries its own DRY-RUN switch (`DryRunToggle`, the same compact switch as
+  the quick-order sheet) so it can be turned off in place: turning REAL enables its confirm
+  button, and while DRY-RUN is on nothing closes. A chip that did nothing on tap would hide the
+  feature entirely, since DRY-RUN starts ON every cold start.
 
 ## Critical Zones (do not touch without reading the doc)
 
