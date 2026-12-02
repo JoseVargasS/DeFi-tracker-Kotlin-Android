@@ -522,9 +522,12 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   starting a pan collapses the segment, and changing pair/timeframe/tool resets it. The `+`
   hit target is checked only in `DrawingTool.NONE`; `ACTION_DOWN` initializes pan/zoom state
   first. Broker TP/SL/BE chips and level drags are hit-tested before pan and call only
-  `TradeSession` through `TradeViewModel`. Dragging stages a preview; the 8 s confirmation bar
-  is required before any risk write and warns that these writes reach the broker even in
-  DRY-RUN.
+  `TradeSession` through `TradeViewModel`. Dragging or tapping `TP`/`SL` stages a preview; the
+  confirmation **modal** is required before any risk write and warns that these writes reach the
+  broker even in DRY-RUN. On a level line the price and its `TP`/`SL` label are always drawn;
+  `×` sits right of the price and deletes the level through the same `applyTpsl` path, but
+  only after that level was touched (its line, price, label or the position tag) — a tap
+  outside hides it again.
 - **Chart ownership of `TradeSession`** uses a unique owner token in `DisposableEffect` and
   `CHART` mode. Account/catalog jobs are shared with Trading Zone, and no chart jobs start
   without a broker key. Positions/stops keep the 3 s cadence; BingX open orders retain their
@@ -583,8 +586,11 @@ Full recipes (build, install, screenshots, counters) live in `docs/DEVELOPMENT.m
 |---|---|
 | `chart/PriceChartMainRenderer.kt` | base price drawing, extrema labels, price/crosshair tags, MA timeframe tags, the draw dispatcher. |
 | `chart/QuickOrderButton.kt` | canvas-drawn + button and its tool-aware hit region beside the live-price tag. |
-| `chart/BrokerPositionOverlayRenderer.kt` | broker PnL/entry/TP/SL lines, chips, and hit regions; separate from planned positions. |
-| `chart/BrokerPositionConfirmBar.kt` | confirmation/cancel UI for staged TP/SL/BE changes (8 s timeout). |
+| `chart/BrokerPositionOverlayRenderer.kt` | one tag per (symbol, side) with the summed net, its BE/TP/SL buttons, the per-broker detail panel, TP/SL/BE lines and hit regions; separate from planned positions. |
+| `chart/BrokerGroups.kt` | groups the broker positions by (canonical symbol, side): weighted entry, summed net, initial margin and % (pure). |
+| `chart/BrokerTagLayout.kt` | places the tag on its line, moves it out of the price tag's way and returns the leader elbow (pure). |
+| `chart/BrokerLevelStaging.kt` | keeps a just-confirmed TP/SL drawn until the 3 s poller reflects it (20 s cap, pure with an injectable clock). |
+| `chart/BrokerLevelDialog.kt` | the confirmation modal and the single write entry (`applyBrokerLevel`) for TP/SL/BE/delete. |
 | `chart/SmcOverlayRenderer.kt` | SMC zones, tags, liquidity/equilibrium labels, ratio formatting. |
 | `chart/VolumeOverlayRenderer.kt` | normal volume, taker volume, volume-profile overlays. |
 | `chart/RangeSelectionRenderer.kt` | measurement rendering and hit testing. |

@@ -354,22 +354,43 @@ afecta a toda la sesión, nunca se persiste. Broker(es), leverage, margen y modo
 guardan en preferencias locales; DRY-RUN nunca se persiste.
 
 Las posiciones del broker en el chart usan el precio visible para PnL y conservan el ajuste que
-reporta el broker en su mark price. TP/SL se dibujan punteados. Los chips TP/SL proponen un nivel
-inicial a 1% de la entrada; arrastrar solo cambia el preview. Confirmar dentro de 8 s llama
-`TradeSession.applyTpsl`; BE usa `TradeTpsl.breakEvenPrice` y luego `TradeSession.breakEven`.
-Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posiciones reales.
+reporta el broker en su mark price. **Un solo tag por (par, lado)**: con dos brokers en el mismo
+par el neto se suma y la entrada es el promedio ponderado por monedas. El tag muestra
+`SHORT 8x` arriba y el neto con su % abajo, donde
+
+    neto = PnL en vivo − fee − funding          (BingX manda las dos en 0: su neto sale bruto)
+    %    = neto / margen inicial × 100          (margen inicial = nocional / apalancamiento)
+
+El margen **depositado** (`TradePosition.margin`, el que se agrega para alejar la liquidación) no
+entra en esa cuenta: usarlo daba −2,87 % donde Bitunix y BingX dicen −5,76 %. Tocar el tag abre,
+a su izquierda, los botones punteados `BE TP SL` (TP verde, SL rojo, BE gris apagado o celeste
+cuando el precio ya pasó la entrada) y, justo debajo, el detalle por broker con `Margen …` y
+`Fee total …` (el funding va sumado al fee: al usuario le importa el costo total). En la línea de
+cada nivel se ven **siempre** el precio y su etiqueta `TP`/`SL`; la `×` de borrar vive ahí mismo,
+a la derecha del precio, y solo aparece cuando ese nivel fue tocado (su línea, su precio, su
+etiqueta o el tag de la posición), desapareciendo con el siguiente toque afuera: borrar no es un
+roce. Si la entrada queda fuera del pane el tag se pega al borde con un codo hacia el precio.
+
+`TP`/`SL` se arrastran (o se tocan para partir del 1% de la entrada); al soltar sale el **modal de
+confirmación** `TP · BTCUSDT` con un renglón por broker y el aviso de que se envía al broker
+incluso en DRY-RUN. El modal es el único punto que escribe: `TradeSession.applyTpsl` (con
+`tp`/`sl` en `null` para la `×`), y `BE` usa `TradeTpsl.beAvailable` + `TradeSession.breakEvenAll`
+—nunca un `forEach` de `breakEven`, que descarta la segunda fila por `TradeBusy`—. El nivel
+confirmado se pinta de inmediato (`BrokerLevelStaging`) y se suelta cuando el poller lo refleja o
+a los 20 s. Esas acciones son escrituras reales incluso en DRY-RUN: no se prueban con posiciones
+reales.
 
 ---
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **199 tests de la mesa** (de 413 totales en la suite, última verificación 2026-11-30).
+Todos en JVM, sin Robolectric. **220 tests de la mesa** (de 478 totales en la suite, última verificación 2026-12-01).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
 | `domain.TradeCalendarTest` | 19 | Días, semanas, métricas del mes, `curve()` |
 | `domain.archive.TradeArchiveTest` | 16 | R1–R4, backup, cuarentena, archivo corrupto |
-| `domain.TradeTpslTest` | 16 | Plan de TP/SL, cruce, BE long/short con colchón configurable por broker, `priceScale` 0 y 4, funding |
+| `domain.TradeTpslTest` | 20 | Plan de TP/SL, cruce, BE long/short con colchón configurable por broker, `priceScale` 0 y 4, funding, `beAvailable` |
 | `controller.TradeDeskControllersTest` | 12 | Stops viejos, SL/TP del lado equivocado, transporte incierto, lote y modo de margen |
 | `data.broker.TradeWritePayloadM3Test` | 12 | Payloads de TP/SL, cancelar, modificar, margen |
 | `data.broker.TradeMarginModePayloadTest` | 8 | Modo de margen de Bitunix/BingX: leer, cambiar, valores por broker, error visible |
@@ -380,10 +401,11 @@ Todos en JVM, sin Robolectric. **199 tests de la mesa** (de 413 totales en la su
 | `data.broker.MexcTradeClientTest` | 7 | Firmas, `externalOid`, órdenes |
 | `session.TradeHistoryStoreTest` | 6 | Paginado, caché por orden, fusión con archivo |
 | `data.broker.TradeWritePayloadTest` | 6 | Payloads de apertura/cierre por broker |
-| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 5 / 10 / 2 | Neto, tamaño, **liquidación estimada** y `mmrFor`, nocional |
+| `domain.TradePnlTest` / `TradeSizingTest` / `TradePositionTest` | 9 / 10 / 2 | Neto, **ROI sobre el margen inicial**, tamaño, **liquidación estimada** y `mmrFor`, nocional |
 | `domain.TradeQuickOrderTest` | 11 | PnL vivo, cantidad/tamaño, símbolos, BE, modo de margen por broker y override por broker |
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
+| `presentation.crypto_detail.chart.BrokerGroupsTest` / `BrokerTagLayoutTest` / `BrokerLevelStagingTest` | 6 / 8 / 5 | Neto sumado y entrada ponderada, ROI del grupo; colocación del tag y codo; nivel optimista del TP/SL |
 | `data.broker.BingxTradeClientTest` | 5 | Firmas y condicionales |
 | `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |
 | `data.broker.TradeSignersTest` | 4 | Firmas idénticas al escritorio |

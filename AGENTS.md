@@ -226,8 +226,15 @@ These are the rules; the file map, flows, cadences and verification recipes are 
 - Broker positions drawn on the chart are separate from local planned `PositionOverlay`s.
   Quick order uses the existing `TradeSession.openMarket` path and `TradeForms`/`TradeSizing`;
   TP/SL/BE use `applyTpsl`/`breakEven`. Chart chips/levels are hit-tested before pan, after
-  general `ACTION_DOWN` gesture initialization. A TP/SL drag or chip only stages a preview;
-  the 8 s confirmation bar is the only point that sends the change. It warns that TP/SL/BE
+  general `ACTION_DOWN` gesture initialization. One tag per `(canonical symbol, side)` with the
+  summed net (`live − fee − funding`) and the ROI on the broker's **initial margin**
+  (`notional / leverage`, never the deposited `margin`). Tapping the tag opens `BE`/`TP`/`SL`
+  buttons and a per-broker detail panel; a TP/SL drag or button tap only stages a preview, and
+  the confirmation **modal** is the only point that sends the change. `×` deletes that level
+  through the same `applyTpsl` path; it lives at the left edge of the level line, right of the
+  price, not in the button row. Price and the `TP`/`SL` label are always drawn on that line;
+  the `×` is not — it appears only once that level was touched (its line, its price, its label
+  or the position tag) and disappears on the next tap outside. The modal warns that TP/SL/BE
   reach the broker even when DRY-RUN is on.
 
 ## Critical Zones (do not touch without reading the doc)
