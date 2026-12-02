@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.defitracker.app.tradedesk.domain.TradeFormat
 import com.defitracker.app.tradedesk.domain.TradeForms
+import com.defitracker.app.tradedesk.domain.TradePnl
 import com.defitracker.app.tradedesk.domain.TradeSizing
 import com.defitracker.app.tradedesk.domain.TradeTpsl
 import com.defitracker.app.tradedesk.domain.model.TradeOpenOrder
@@ -200,7 +201,7 @@ fun TpslDialog(
     }
 }
 
-// PnL estimado de cada nivel sobre el margen de la posicion.
+// PnL estimado de cada nivel sobre el margen inicial, que es la base que usa el broker.
 private fun resumenNiveles(
     position: TradePosition,
     long: Boolean,
@@ -209,10 +210,11 @@ private fun resumenNiveles(
 ): String {
     if (tp == null && sl == null) return "Sin niveles: se borra el TP/SL de la posicion."
     val coins = position.qty * position.contractSize
+    val base = TradePnl.initialMargin(position)
     fun linea(nombre: String, precio: Double?): String? {
         if (precio == null) return null
         val pnl = (precio - position.entryPrice) * coins * if (long) 1.0 else -1.0
-        val mrg = if (position.margin > 0.0) " (${TradeFormat.pct(pnl / position.margin * 100.0)})" else ""
+        val mrg = if (base > 0.0) " (${TradeFormat.pct(pnl / base * 100.0)})" else ""
         return "$nombre ${TradeFormat.pnl(pnl)} USDT$mrg"
     }
     return listOfNotNull(linea("TP", tp), linea("SL", sl)).joinToString(" · ")

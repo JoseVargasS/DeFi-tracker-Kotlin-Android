@@ -30,4 +30,23 @@ object TradePnl {
         } else 0.0
         return unrealized(position, price) + brokerAdjustment
     }
+
+    // Margen inicial con el que el broker calcula el ROI: nocional de entrada entre el
+    // apalancamiento. El margen que se agrega a mano para alejar la liquidacion NO entra
+    // en esa cuenta (verificado contra Bitunix y BingX: 1.994,22 / 8 = 249,28 y su ROI).
+    fun initialMargin(position: TradePosition): Double =
+        if (position.leverage > 0) position.notional / position.leverage else 0.0
+
+    // Neto para la vista: PnL menos comision y funding, que es lo que queda en la cuenta.
+    // BingX no manda los dos en la fila de la posicion: ahi el numero sale bruto.
+    fun net(position: TradePosition, price: Double): Double =
+        live(position, price) - position.fee - position.funding
+
+    // ROI en % sobre el margen inicial. null = no hay base: se pinta "(—)", no un
+    // numero inventado.
+    fun roiPct(position: TradePosition, price: Double): Double? {
+        val base = initialMargin(position)
+        val pnl = net(position, price)
+        return if (base > 0.0 && pnl.isFinite()) pnl / base * 100.0 else null
+    }
 }

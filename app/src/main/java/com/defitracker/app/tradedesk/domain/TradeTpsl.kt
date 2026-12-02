@@ -141,6 +141,18 @@ object TradeTpsl {
         else -> BE_SLIPPAGE_PCT
     }
 
+    // Precio de BE que el broker aceptaria ahora, o null si el precio de marca todavia no
+    // lo paso (el SL quedaria del lado de la ganancia y el broker lo rechaza). Es la misma
+    // guarda que usa el controller, pero sin red ni mensajes: la consulta la UI.
+    fun beAvailable(position: TradePosition): BreakEven? {
+        val long = position.side == "LONG"
+        val be = breakEvenPrice(position, long, beSlippageFor(position.exchange)) ?: return null
+        val marca = position.markPrice.takeIf { it > 0.0 } ?: markFromPnl(position, long)
+        if (marca <= 0.0) return be
+        val pasado = if (long) marca > be.price else marca < be.price
+        return be.takeIf { pasado }
+    }
+
     // Precio de marca derivado del PnL: MEXC no lo manda en `open_positions`.
     // (V) mexc.py: mark_price
     fun markFromPnl(position: TradePosition, long: Boolean): Double {

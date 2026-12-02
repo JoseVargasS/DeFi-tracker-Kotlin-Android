@@ -215,4 +215,31 @@ class TradeTpslTest {
 
         assertEquals(99.5, marca, 1e-9)
     }
+
+    // --------------------------------------------------------------- be disponible
+    // El boton BE del chart se apaga con la misma guarda que usa el controller.
+    @Test
+    fun `be no esta disponible si el precio todavia no lo paso`() {
+        // marca = entrada: el BE queda del lado de la ganancia y el broker lo rechaza
+        assertNull(TradeTpsl.beAvailable(posicion()))
+    }
+
+    @Test
+    fun `be esta disponible cuando el precio ya lo paso en long`() {
+        val be = TradeTpsl.beAvailable(posicion().copy(markPrice = 101.0))
+
+        assertEquals(100.05, be!!.price, 0.02)
+    }
+
+    @Test
+    fun `be esta disponible cuando el precio ya lo paso en short`() {
+        val be = TradeTpsl.beAvailable(posicion(side = "SHORT").copy(markPrice = 99.0))
+
+        assertEquals(99.95, be!!.price, 0.02)
+    }
+
+    @Test
+    fun `sin cantidad no hay be`() {
+        assertNull(TradeTpsl.beAvailable(posicion(qty = 0.0).copy(markPrice = 200.0)))
+    }
 }
