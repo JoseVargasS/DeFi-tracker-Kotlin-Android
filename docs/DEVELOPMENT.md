@@ -140,6 +140,10 @@ benchmark.
   `app/src/main/java/com/defitracker/app/tradedesk/` must stay under ~600 lines. If a change
   would cross that, split by responsibility first (`TradeSessionJobs.kt` and
   `TradeEvents.kt` are the recent examples on the trade desk).
+- **Known debt**: `PriceChartView.kt` sits at ~1430 lines. Its `PriceChart` composable was
+  moved there verbatim (the split of the legacy files was explicit about not touching it), so
+  dividing it means a dedicated change, not a drive-by. Same category as
+  `CryptoDetailScreen.kt`.
 
 ---
 

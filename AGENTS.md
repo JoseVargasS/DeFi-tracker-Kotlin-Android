@@ -35,6 +35,7 @@ contract changes.
 
 ## Ground Rules
 
+- Always answer with the `peruvian-spanish` skill (Peruvian Spanish), as the user requested.
 - Preserve existing working behavior unless the user explicitly asks to change it.
 - Keep edits scoped. Do not do broad refactors while fixing a screen or API bug.
 - Prefer existing patterns: Compose screens + ViewModels + `CryptoRepository`.
@@ -238,6 +239,7 @@ These are the rules; the file map, flows, cadences and verification recipes are 
   reach the broker even when DRY-RUN is on.
 - Each broker signs fee and funding its own way (verified on device against live responses): BingX and Bitunix sign them like income (− = money out, + = money in), MEXC sends them as a positive cost. All three are stored in the app in cost convention (positive = paid) so `net = live − fee − funding` subtracts costs and adds receipts, and `TradePnl.visto` converts back to the broker's own sign for painting (green = money in, red = money out) in the Trading Zone row and the chart detail panel — never `abs()` and never a `> 0` guard: Bitunix's old `abs()` turned a received funding into a cost and the net subtracted money you were paid.
 - BingX does not report fee or funding in its positions endpoint: `BingxTradeClient` sums both from `/openApi/swap/v2/user/income` (`FUNDING_FEE`/`TRADING_FEE` rows, which carry no `positionId`), anchored to the most recent close of **either** side before the first sighting (the `REALIZED_PNL` `Close Long`/`Close Short` rows are the boundary; with no close in the window the pair's whole history belongs to this position). Anchoring on the opposite side only was a bug: flipping a position of the same side leaked the previous position's fees and funding into the sum. Cached 30 s against the 3 s poll; a failed income leaves both at 0 and the position still reads; `funding()` reads the public premiumIndex instead of returning zeros. Known limits: a partial close of this same position before the first sighting moves the anchor forward, and hedge mode mixes both sides' events.
+- BingX TP/SL are **separate conditional orders** (`TAKE_PROFIT_MARKET` and `STOP_MARKET`). Every placement goes through `placeTpsl`, which first cancels **all** the live conditional orders of that pair and side via `condicionales()` — `stops()` groups them into one row with a single id and cancelling through it left one alive: the new SL then collided with the leftover and never landed on BingX (Bitunix did get it), and deleting needed two taps per level. One confirm from the chart modal writes every broker of the group.
 - `Cerrar` on the chart overlay is a fourth chip, visible only with the tag tapped, placed on
   the side away from the live-price tag. Its modal lists every position of the group with a
   checkbox, all checked, and confirms through `TradeViewModel.closeSelected` — never a direct
