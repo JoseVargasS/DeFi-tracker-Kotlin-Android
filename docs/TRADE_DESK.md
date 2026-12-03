@@ -375,11 +375,13 @@ en costo: el neto restaba plata que te pagaron.
 la respuesta trae margen, mark price, PnL y liquidez, y nada de costos), así que su cliente suma
 los dos de `/openApi/swap/v2/user/income`, donde llegan como eventos `FUNDING_FEE` y
 `TRADING_FEE` con signo (− = se pagó). Esos eventos **no traen `positionId`**, así que la suma
-arranca del **último cierre del lado opuesto** anterior a la primera vista (las filas
-`REALIZED_PNL` con `Close Long`/`Close Short` marcan la frontera): en modo de una vía todo lo
-posterior es de esta posición, y así se reproduce lo que muestra la app de BingX (verificado en
-device contra una posición real: `Funding +0.8295` y `Fee −0.9970`, iguales a su income). Sin
-ningún cierre en la ventana, todo el historial del par es de esta posición. El income se re-lee
+arranca del **último cierre de cualquier lado** anterior a la primera vista (las filas
+`REALIZED_PNL` con `Close Long`/`Close Short` marcan la frontera): en modo de una vía —lo normal—
+la posición anterior quedó cerrada ahí y lo posterior es de esta, y así se reproduce lo que muestra
+la app de BingX (verificado en device contra posiciones reales: `Funding +0.8295` / `Fee −0.9970`
+y `Fee −0.0119` / `Funding 0`, iguales a su income). Mirar solo el lado opuesto fue un bug: al
+venir de voltear una posición del **mismo** lado, sus fees y su financiamiento se colaban en la
+suma. Sin ningún cierre en la ventana, todo el historial del par es de esta posición. El income se re-lee
 cada 30 s mientras el poller de posiciones pasa cada 3 s, y si falla la posición se lee igual con
 los dos en 0. **Límites conocidos**: un cierre parcial de esta misma posición anterior a la
 primera vista adelanta el ancla y pierde el financiamiento de ese tramo; en modo cobertura
@@ -428,7 +430,7 @@ la prueba se cuelga.
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **228 tests de la mesa** (de 487 totales en la suite, última verificación 2026-12-02).
+Todos en JVM, sin Robolectric. **229 tests de la mesa** (de 489 totales en la suite, última verificación 2026-12-02).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -450,7 +452,7 @@ Todos en JVM, sin Robolectric. **228 tests de la mesa** (de 487 totales en la su
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `presentation.crypto_detail.chart.BrokerGroupsTest` / `BrokerTagLayoutTest` / `BrokerLevelStagingTest` | 6 / 8 / 5 | Neto sumado y entrada ponderada, ROI del grupo; colocación del tag y codo; nivel optimista del TP/SL |
-| `data.broker.BingxTradeClientTest` | 9 | Firmas, condicionales, tasa del premiumIndex y fee/funding del income con su ancla de cierre |
+| `data.broker.BingxTradeClientTest` | 10 | Firmas, condicionales, tasa del premiumIndex y fee/funding del income con su ancla de cierre (cualquier lado) |
 | `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |
 | `data.broker.TradeSignersTest` | 4 | Firmas idénticas al escritorio |
 | `session.TradePollingTest` | 4 | Backoff y edad del precio |

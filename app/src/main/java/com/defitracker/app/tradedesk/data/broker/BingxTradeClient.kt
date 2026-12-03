@@ -194,7 +194,7 @@ class BingxTradeClient(
         return posiciones.map { posicion ->
             val clave = "${posicion.symbol}|${posicion.positionId}"
             val primeraVez = synchronized(anclas) { anclas[clave] } ?: return@map posicion
-            val costos = costos(clave, posicion.symbol, posicion.side, primeraVez)
+            val costos = costos(clave, posicion.symbol, primeraVez)
             // convenio de costo (igual que MEXC y Bitunix): lo pagado es positivo
             // y suma al neto; el financiamiento recibido queda negativo y tambien.
             posicion.copy(fee = -costos.fee, funding = -costos.funding)
@@ -204,7 +204,6 @@ class BingxTradeClient(
     private suspend fun costos(
         clave: String,
         symbol: String,
-        side: String,
         primeraVez: Long
     ): BingxCostos {
         incomeCache[clave]?.let { entrada ->
@@ -217,14 +216,18 @@ class BingxTradeClient(
                 headers()
             )
             val filas = data(response)?.rows().orEmpty()
-            val contrario = if (side.equals("SHORT", ignoreCase = true)) "LONG" else "SHORT"
-            // el cierre del lado opuesto es la frontera: su propia comision de
-            // cierre cae en el mismo instante, por eso la fila del borde se excluye
+            // El ultimo cierre de CUALQUIER lado es la frontera: en modo de una via
+            // (lo normal) toda posicion anterior quedo cerrada ahi y lo posterior es
+            // de esta. Mirar solo el lado opuesto colaba la posicion anterior del
+            // MISMO lado cuando el usuario venia de flip-ear: sus fees y su
+            // financiamiento se sumaban a esta. El cierre trae su propia comision en
+            // el mismo instante, por eso la fila del borde se excluye.
             val ancla = filas
                 .filter { it.str("incomeType").uppercase() == "REALIZED_PNL" }
                 .filter {
                     val info = it.str("info")
-                    info.contains("close", ignoreCase = true) && info.contains(contrario, ignoreCase = true)
+                    info.contains("close", ignoreCase = true) &&
+                        (info.contains("LONG", ignoreCase = true) || info.contains("SHORT", ignoreCase = true))
                 }
                 .map { it.num("time").toLong() }
                 .filter { it <= primeraVez }

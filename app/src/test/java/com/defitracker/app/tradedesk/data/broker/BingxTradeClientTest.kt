@@ -220,6 +220,42 @@ class BingxTradeClientTest {
     }
 
     @Test
+    fun `la suma arranca del ultimo cierre aunque sea del mismo lado`() = runBlocking {
+        // venia de flip-ear: la posicion anterior era OTRO SHORT. Su cierre es la
+        // frontera; mirar solo el lado opuesto (el ultimo largo, mas viejo) colaba
+        // sus fees y su financiamiento en la suma.
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"positionAmt\":-0.5," +
+                    "\"avgPrice\":60000,\"markPrice\":60100,\"unrealizedProfit\":10," +
+                    "\"positionSide\":\"SHORT\",\"positionId\":\"7\",\"marginMode\":\"ISOLATED\"," +
+                    "\"updateTime\":1763000000000}]}"
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[" +
+                    // de la posicion anterior del MISMO lado: nada de esto es de esta
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"FUNDING_FEE\",\"income\":\"-0.0067\"," +
+                    "\"asset\":\"USDT\",\"time\":1762900000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRADING_FEE\",\"income\":\"-0.0947\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Position closing fee\",\"time\":1762950000000}," +
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"REALIZED_PNL\",\"income\":\"-0.05\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Close Short\",\"time\":1762950000000}," +
+                    // de esta posicion
+                    "{\"symbol\":\"BTC-USDT\",\"incomeType\":\"TRADING_FEE\",\"income\":\"-0.0118\"," +
+                    "\"asset\":\"USDT\",\"info\":\"Position opening fee\",\"time\":1763000000000}]}"
+            )
+        )
+
+        val position = client.positions().first()
+
+        // solo su comision de apertura, como la app de BingX
+        assertEquals(0.0118, position.fee, 1e-9)
+        assertEquals(0.0, position.funding, 0.0)
+    }
+
+    @Test
     fun `si el income falla la posicion se lee igual`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
