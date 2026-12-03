@@ -503,6 +503,22 @@ class BingxTradeClient(
         return agrupado.values.toList()
     }
 
+    // Todas las ordenes condicionales vivas de ese par y lado (TP y SL son ordenes
+    // SEPARADAS en BingX: si solo se cancela una, la otra sobrevive y el colocador
+    // nuevo choca con ella). (V) bingx.py: _condicionales
+    private suspend fun condicionales(symbol: String, side: String): List<String> {
+        val response = get("/openApi/swap/v2/trade/openOrders", signedParams(emptyMap()), headers())
+        return data(response)?.rows().orEmpty()
+            .filter { row ->
+                val tipo = row.str("type").uppercase()
+                (tipo.contains("TAKE_PROFIT") || tipo.contains("STOP")) &&
+                    TradeSymbols.canonical(row.str("symbol")) == TradeSymbols.canonical(symbol) &&
+                    row.str("positionSide").uppercase().let { it == side || it.isEmpty() }
+            }
+            .map { it.str("orderId") }
+            .filter { it.isNotEmpty() }
+    }
+
     // Dos condicionales con la cantidad de la posicion. `closePosition` cierra la
     // posicion entera al dispararse; la doc exige igual `quantity` y `stopPrice`,
     // y prohibe combinarlo con `reduceOnly`. Antes se cancelan las viejas.
@@ -511,11 +527,11 @@ class BingxTradeClient(
         val symbol = TradeSymbols.bingx(intent.symbol)
         val lado = if (intent.side == "SHORT") "SHORT" else "LONG"
         val qty = TradeSizing.decimalText(intent.qty, 8)
-        // cancelar las condicionales vivas de ese par y lado
-        for (stop in stops()) {
-            if (TradeSymbols.canonical(stop.symbol) != TradeSymbols.canonical(intent.symbol)) continue
-            if (stop.id.isEmpty()) continue
-            runCatching { cancelOrders(listOf(stop.id to intent.symbol)) }
+        // cancelar TODAS las condicionales vivas de ese par y lado, una por una:
+        // `stops()` las agrupa en una sola fila con un unico id, asi que cancelar
+        // por ahi dejaba siempre una viva (el SL nuevo la pisaba y no se colocaba)
+        for (orden in condicionales(intent.symbol, lado)) {
+            runCatching { cancelOrders(listOf(orden to intent.symbol)) }
                 .onFailure { throw TradeBrokerError("BingX: no se pudo cancelar una condicional TP/SL anterior: ${it.message}", broker = exchange) }
         }
         val niveles = listOf("TAKE_PROFIT_MARKET" to intent.tp, "STOP_MARKET" to intent.sl)

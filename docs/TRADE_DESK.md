@@ -250,7 +250,7 @@ Cubierto por `TradeBarTest`.
 | Símbolo | `BTC_USDT` | `BTCUSDT` | `BTC-USDT` |
 | Tamaño | contratos enteros | `qtyStep` del par | `minQty` del par |
 | Firma | HMAC + `externalOid` de 24 hex (idempotencia) | **todas** las llamadas firmadas (`signedGet`); sin firma responde `code 1`, con firma mala `10007` | HMAC; `POST` **sin** `Content-Type: application/json` |
-| Stops | `stoporder` | dos registros por par | condicionales |
+| Stops | `stoporder` | dos registros por par | condicionales (la TP y el SL son ordenes separadas: al colocar se cancelan TODAS las vivas del par y lado, ver `condicionales()`) |
 | Modo de margen | en la orden: `openType` 1/2 | cuenta por par: `get_leverage_margin_mode` / `change_margin_mode` | cuenta por par: `swap/v2/trade/marginType` (GET/POST) |
 | Modificar | cancela + espera + reenvía | `modify_order` nativo | cancela + espera + reenvía |
 | Reverse | nativo | cierra con `place_order` + `reduceOnly` (nunca flash close: deja `30016`), espera 4 s y abre la contraria | igual que Bitunix, +1 % de nocional |
@@ -430,7 +430,7 @@ la prueba se cuelga.
 
 ## 9. Tests
 
-Todos en JVM, sin Robolectric. **229 tests de la mesa** (de 489 totales en la suite, última verificación 2026-12-02).
+Todos en JVM, sin Robolectric. **230 tests de la mesa** (de 491 totales en la suite, última verificación 2026-12-02).
 
 | Clase | Tests | Qué guarda |
 |---|---|---|
@@ -452,7 +452,7 @@ Todos en JVM, sin Robolectric. **229 tests de la mesa** (de 489 totales en la su
 | `session.TradeSessionOwnersTest` | 2 | Propietarios idempotentes y compuerta de órdenes BingX |
 | `data.store.TradeLogTest` | 5 | Línea con hora, rotación 1 MB, 3 copias |
 | `presentation.crypto_detail.chart.BrokerGroupsTest` / `BrokerTagLayoutTest` / `BrokerLevelStagingTest` | 6 / 8 / 5 | Neto sumado y entrada ponderada, ROI del grupo; colocación del tag y codo; nivel optimista del TP/SL |
-| `data.broker.BingxTradeClientTest` | 10 | Firmas, condicionales, tasa del premiumIndex y fee/funding del income con su ancla de cierre (cualquier lado) |
+| `data.broker.BingxTradeClientTest` | 12 | Firmas, condicionales (cancelar todas las vivas del par y lado), tasa del premiumIndex y fee/funding del income con su ancla de cierre (cualquier lado) |
 | `domain.TradePairsTest` / `TradeCurveTest` | 4 / 4 | Buscador / geometría de la curva |
 | `data.broker.TradeSignersTest` | 4 | Firmas idénticas al escritorio |
 | `session.TradePollingTest` | 4 | Backoff y edad del precio |

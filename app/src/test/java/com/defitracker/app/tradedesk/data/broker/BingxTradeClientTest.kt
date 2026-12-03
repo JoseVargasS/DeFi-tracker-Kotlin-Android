@@ -1,5 +1,7 @@
 package com.defitracker.app.tradedesk.data.broker
 
+import com.defitracker.app.tradedesk.domain.TradeBrokers
+import com.defitracker.app.tradedesk.domain.model.TradeTpslIntent
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -253,6 +255,106 @@ class BingxTradeClientTest {
         // solo su comision de apertura, como la app de BingX
         assertEquals(0.0118, position.fee, 1e-9)
         assertEquals(0.0, position.funding, 0.0)
+    }
+
+    @Test
+    fun `colocar tp y sl cancela las dos condicionales vivas`() = runBlocking {
+        // TP y SL son ordenes SEPARADAS del mismo par y lado: si solo se cancela
+        // una, la otra sobrevive y BingX rechaza la nueva (el SL no se coloca).
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[" +
+                    // vive la TP
+                    "{\"symbol\":\"BTC-USDT\",\"type\":\"TAKE_PROFIT_MARKET\",\"stopPrice\":61000," +
+                    "\"positionSide\":\"SHORT\",\"orderId\":\"tp-1\"}," +
+                    // y vive el SL: el grupo tenia DOS ids, no uno
+                    "{\"symbol\":\"BTC-USDT\",\"type\":\"STOP_MARKET\",\"stopPrice\":59000," +
+                    "\"positionSide\":\"SHORT\",\"orderId\":\"sl-1\"}]}"
+            )
+        )
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+        // el contrato del par (escala del precio) se pide al colocar
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"status\":\"1\"," +
+                    "\"apiStateOpen\":true,\"pricePrecision\":2,\"tradeMinQuantity\":0.001}]}"
+            )
+        )
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+
+        client.placeTpsl(
+            TradeTpslIntent(
+                exchange = TradeBrokers.BINGX,
+                symbol = "BTCUSDT",
+                positionId = "7",
+                side = "SHORT",
+                qty = 0.5,
+                tp = 61500.0,
+                sl = 58500.0
+            )
+        )
+
+        // orden de llamadas: GET condicionales -> DELETE x2 -> GET contratos -> POST x2
+        server.takeRequest()
+        val borradas = (1..2).map { server.takeRequest().path.orEmpty() }
+        assertTrue(borradas.all { it.startsWith("/openApi/swap/v2/trade/order") })
+        assertTrue(borradas.any { it.contains("orderId=tp-1") })
+        assertTrue(borradas.any { it.contains("orderId=sl-1") })
+        server.takeRequest()
+        // y ya sin viejas se colocan las nuevas
+        val puestas = (1..2).map { server.takeRequest() }
+        assertTrue(puestas.all { it.method == "POST" })
+        assertTrue(puestas.any { it.path.orEmpty().contains("stopPrice=61500") })
+        assertTrue(puestas.any { it.path.orEmpty().contains("stopPrice=58500") })
+    }
+
+    @Test
+    fun `borrar el tp deja el sl vivo y ninguna condicional repetida`() = runBlocking {
+        // el delete pasa por el mismo placeTpsl: cancela las dos viejas y deja
+        // solo la que queda, con un toque
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[" +
+                    "{\"symbol\":\"BTC-USDT\",\"type\":\"TAKE_PROFIT_MARKET\",\"stopPrice\":61000," +
+                    "\"positionSide\":\"SHORT\",\"orderId\":\"tp-1\"}," +
+                    "{\"symbol\":\"BTC-USDT\",\"type\":\"STOP_MARKET\",\"stopPrice\":59000," +
+                    "\"positionSide\":\"SHORT\",\"orderId\":\"sl-1\"}]}"
+            )
+        )
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+        // el contrato del par (escala del precio) se pide al colocar
+        server.enqueue(
+            MockResponse().setBody(
+                "{\"code\":0,\"data\":[{\"symbol\":\"BTC-USDT\",\"status\":\"1\"," +
+                    "\"apiStateOpen\":true,\"pricePrecision\":2,\"tradeMinQuantity\":0.001}]}"
+            )
+        )
+        server.enqueue(MockResponse().setBody("{\"code\":0,\"msg\":\"\"}"))
+
+        client.placeTpsl(
+            TradeTpslIntent(
+                exchange = TradeBrokers.BINGX,
+                symbol = "BTCUSDT",
+                positionId = "7",
+                side = "SHORT",
+                qty = 0.5,
+                tp = null,
+                sl = 59000.0
+            )
+        )
+
+        // orden de llamadas: GET condicionales -> DELETE x2 -> GET contratos -> POST
+        server.takeRequest()
+        val borradas = (1..2).map { server.takeRequest().path.orEmpty() }
+        assertTrue(borradas.any { it.contains("orderId=tp-1") })
+        assertTrue(borradas.any { it.contains("orderId=sl-1") })
+        server.takeRequest()
+        // solo se vuelve a colocar el SL
+        val puestas = (1..1).map { server.takeRequest() }
+        assertTrue(puestas.single().path.orEmpty().contains("stopPrice=59000"))
     }
 
     @Test
