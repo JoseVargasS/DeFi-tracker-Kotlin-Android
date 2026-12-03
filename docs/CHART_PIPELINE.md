@@ -474,15 +474,17 @@ is added, extend `IndicatorTailTest` with its last-value comparison.
   space is tight. FVG confluence bands are drawn **before** the zone boxes (same layer order as
   the OB bands): drawing them after made every group look like two stacked rectangles with the
   chip over the candles. Both band types reach the **live edge** (`candles.size - 1`), not the
-  `endIdx` frozen when the band was detected. `+OB` on an FVG band is real: `detectFvgConfluenceMultiTF`
+  `endIdx` frozen when the band was detected — the OB band and its chip used the frozen index, so
+  the band came up short of the live edge (the zone boxes stuck out past it and read as a rectangle
+  nested in another, darker) and its chip sat mid-chart on top of the candles, which got worse on
+  horizontal zoom. `+OB` on an FVG band is real: `detectFvgConfluenceMultiTF`
   receives the own zones and passes the order blocks to `markObOverlap`.
-- **A tag lives at the top of its own rectangle** — `drawBoxTag` uses
-  `smcTagTop(topY, botY, th, contentTop, contentBottom)`: the chip sits at the top of the zone
-  it labels (`min(topY, botY) + 2`), with no vertical clamp and no collision stacking. If the
-  chip does not fit fully inside the visible panel it is **not drawn** (the box still is).
-  Clamping to the panel and pushing tags down on collision detached them from their zone on a
-  vertical pan and piled them on the border. Horizontal behaviour is unchanged: two-line wrap
-  and clamp to `contentRight`. `smcTagTop` is part of `SmcTagAnchorTest`.
+- **A tag lives centred on the right side of its own rectangle** — `drawBoxTag` uses
+  `smcTagY(topY, botY, th, contentTop, contentBottom)`: the chip centres on its zone's height
+  (`(top+bottom)/2 − th/2`) and is clamped into the panel, so it follows its zone on a vertical
+  pan instead of dying at the edge; it only returns null when the chip is taller than the panel.
+  Horizontal behaviour is unchanged: two-line wrap and clamp to `contentRight`, the same as the
+  FVG confluence chips, which are the reference. `smcTagY` is part of `SmcTagAnchorTest`.
 - **SMC tags anchor outside the candle, never on it** — `pointValuesToPixel` returns the pixel of
   the candle's **centre**, not its border. The zone box therefore used to stop at the centre and
   the candle stuck out half a body past it (it read as an extra painted strip), and the tag

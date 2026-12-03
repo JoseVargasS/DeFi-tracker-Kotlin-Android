@@ -29,17 +29,20 @@ internal fun smcZoneRightEdge(endXPx: Float, halfBar: Float): Float = endXPx + h
 // Ancla del tag: fuera de la vela y con aire, nunca encima.
 internal fun smcTagAnchor(rightEdge: Float, gap: Float = SMC_TAG_GAP): Float = rightEdge + gap
 
-// El tag FVG/OB vive en el tope de SU rectangulo: sin clamp vertical y sin apilado.
-// null = no cabe completo en el panel visible, asi que no se dibuja (la caja si).
-internal fun smcTagTop(
+// El tag FVG/OB vive en el CENTRO del lado derecho de SU rectangulo: centrado en
+// el alto de su zona y clampizado al panel. Antes vivia en el tope y desaparecia si
+// no entraba completo, que lo despegaba de su zona en un pan vertical.
+// null solo cuando el tag es mas alto que todo el panel: ahi no hay donde ponerlo.
+internal fun smcTagY(
     topY: Float,
     botY: Float,
     tagH: Float,
     contentTop: Float,
     contentBottom: Float
 ): Float? {
-    val ly = min(topY, botY) + 2f
-    return ly.takeIf { it >= contentTop && it + tagH <= contentBottom }
+    if (tagH > contentBottom - contentTop) return null
+    val centro = (min(topY, botY) + max(topY, botY)) / 2f - tagH / 2f
+    return centro.coerceIn(contentTop, contentBottom - tagH)
 }
 
 internal fun PriceCombinedChart.drawSmcBackground(
@@ -127,11 +130,15 @@ internal fun PriceCombinedChart.drawSmcForeground(
     if (smcPrefs.smcOrderBlocks || smcPrefs.smcFvg) {
         // OB de otro TF que pisa tu OB: banda gris debajo de la caja (se superpone, igual que el FVG)
         if (smcPrefs.smcOrderBlocks) {
+            // la banda llega al borde VIVO, igual que la de FVG: congelada en su endIdx
+            // la banda quedaba corta y la caja del grupo asomaba fuera, que se leia como
+            // un rectangulo metido en otro
+            val bandEnd = candles.size - 1
             smc.obConfluence.forEach { band ->
                 pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
                 pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
                 pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
-                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                pt[0] = bandEnd.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
                 if (endX < contentLeft || startX > contentRight) return@forEach
                 yTagRect.set(
                     startX.coerceIn(contentLeft, contentRight),
@@ -185,10 +192,9 @@ internal fun PriceCombinedChart.drawSmcForeground(
             // el ancla ya viene con el aire puesto (smcTagAnchor): no se suma nada aca
             val lx = anchorRight.coerceIn(contentLeft, maxRight)
             if (lx + tw > contentRight) return
-            // El tag vive en el tope de SU rectangulo. Clamparlo al panel y apilarlo con
-            // los demas lo despegaba de la zona al hacer pan vertical; si no cabe
-            // completo, no se dibuja (la caja si sigue).
-            val ly = smcTagTop(topY, botY, th, contentTop, contentBottom) ?: return
+            // El tag vive centrado en el alto de SU rectangulo, clampizado al panel: acompana
+            // a su zona en un pan vertical en vez de morir en el borde.
+            val ly = smcTagY(topY, botY, th, contentTop, contentBottom) ?: return
             yTagRect.set(lx, ly, lx + tw, ly + th)
             canvas.drawRoundRect(yTagRect, 4f, 4f, smcChipPaint)
             if (twoLines) {
@@ -265,11 +271,14 @@ internal fun PriceCombinedChart.drawSmcForeground(
 
         // un chip por banda de OB: el tag agrupa el grupo y no se repite por cada caja
         if (smcPrefs.smcOrderBlocks) {
+            // la banda y su tag llegan al borde VIVO, igual que las de FVG: anclarlos
+            // al endIdx congelado dejaba el tag a mitad del chart, sobre las velas
+            val bandEnd = candles.size - 1
             smc.obConfluence.forEach { band ->
                 pt[0] = 0f; pt[1] = band.top.toFloat(); trans.pointValuesToPixel(pt); val topY = pt[1]
                 pt[0] = 0f; pt[1] = band.bottom.toFloat(); trans.pointValuesToPixel(pt); val botY = pt[1]
                 pt[0] = band.startIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val startX = pt[0]
-                pt[0] = band.endIdx.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
+                pt[0] = bandEnd.toFloat(); pt[1] = 0f; trans.pointValuesToPixel(pt); val endX = pt[0]
                 if (endX < contentLeft || startX > contentRight) return@forEach
                 // lado del OB propio que pisa la banda
                 val own = smc.zones.firstOrNull {

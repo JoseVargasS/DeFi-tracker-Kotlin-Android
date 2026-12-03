@@ -44,62 +44,59 @@ class SmcTagAnchorTest {
     }
 
     @Test
-    fun `the tag stays at the top of its own rectangle`() {
-        // 100 es el tope de la zona: el chip se pega ahi y no se mueve a buscar hueco
-        assertEquals(102f, smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f))
+    fun `the tag sits centred on the right side of its own rectangle`() {
+        // zona de 100 a 140, tag de 18: el centro del lado derecho cae en 120-9
+        assertEquals(111f, smcTagY(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f))
         // da igual el orden vertical de los puntos
-        assertEquals(102f, smcTagTop(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f))
-    }
-
-    @Test
-    fun `a tag that does not fit in the panel is not drawn`() {
-        // cruza el borde superior
-        assertNull(smcTagTop(10f, 40f, 18f, contentTop = 50f, contentBottom = 300f))
-        // se sale por abajo: no se reubica, simplemente no se dibuja
-        assertNull(smcTagTop(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f))
+        assertEquals(111f, smcTagY(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f))
     }
 
     // ------------------------------------------------------ matriz de geometria
     @Test
-    fun `tag top devuelve el tope de su rectangulo cuando entra completa`() {
-        // entra holgada: 102 cabe entre 50 y 300
-        assertEquals(102f, smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
-        // tope justo en el borde del panel: entra (no es "por encima")
-        assertEquals(50f, smcTagTop(48f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
-        // base justo en el borde inferior del panel: tambien entra
-        assertEquals(
-            282f,
-            smcTagTop(280f, 300f, 18f, contentTop = 50f, contentBottom = 300f)!!,
-            0f
-        )
+    fun `el tag se centra en su rectangulo cuando entra holgado`() {
+        assertEquals(111f, smcTagY(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        // zona de una linea: el centro cae igual
+        assertEquals(111f, smcTagY(120f, 120f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
     }
 
     @Test
-    fun `tag top se niega a estirar el limite del panel`() {
-        // el tope +2 px cae fuera por arriba: el tag no se recorta, no se dibuja
-        assertNull(smcTagTop(47f, 140f, 18f, contentTop = 50f, contentBottom = 300f))
-        // el pie del tag pasa el borde inferior
-        assertNull(smcTagTop(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f))
-        assertNull(smcTagTop(283f, 300f, 18f, contentTop = 50f, contentBottom = 300f))
-        // el tag es mas alto que todo el panel: nunca entra
-        assertNull(smcTagTop(50f, 300f, 260f, contentTop = 50f, contentBottom = 300f))
+    fun `el tag se clampiza al panel en vez de desaparecer`() {
+        // la zona se sale por arriba: el tag entra completo, pegado al borde
+        assertEquals(50f, smcTagY(10f, 40f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        // la zona se sale por abajo: mismo criterio
+        assertEquals(282f, smcTagY(290f, 320f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        // zonas invertidas, mismo resultado
+        assertEquals(50f, smcTagY(40f, 10f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        assertEquals(282f, smcTagY(320f, 290f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
     }
 
     @Test
-    fun `tag top sin panel no dibuja nada`() {
+    fun `el centro acompana a la zona en un pan vertical`() {
+        // dentro del panel manda el centro de la zona, no un clamp fijo
+        assertEquals(111f, smcTagY(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+        assertEquals(251f, smcTagY(240f, 280f, 18f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+    }
+
+    @Test
+    fun `un tag mas alto que el panel no se dibuja`() {
+        // no hay donde ponerlo: null, la caja si sigue
+        assertNull(smcTagY(50f, 300f, 260f, contentTop = 50f, contentBottom = 300f))
+        // justo del alto del panel: entra (clampizado)
+        assertEquals(50f, smcTagY(50f, 300f, 250f, contentTop = 50f, contentBottom = 300f)!!, 0f)
+    }
+
+    @Test
+    fun `sin panel no dibuja nada`() {
         // altura cero: no hay nada que respetar, y recortar ahi mentiria
-        assertNull(smcTagTop(100f, 140f, 18f, contentTop = 300f, contentBottom = 300f))
-        assertNull(smcTagTop(100f, 140f, 18f, contentTop = 300f, contentBottom = 50f))
+        assertNull(smcTagY(100f, 140f, 18f, contentTop = 300f, contentBottom = 300f))
+        assertNull(smcTagY(100f, 140f, 18f, contentTop = 300f, contentBottom = 50f))
     }
 
     @Test
-    fun `tag top no depende del orden de los puntos`() {
-        val arriba = smcTagTop(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!
-        val abajo = smcTagTop(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f)!!
+    fun `el eje vertical no depende del orden de los puntos`() {
+        val arriba = smcTagY(100f, 140f, 18f, contentTop = 50f, contentBottom = 300f)!!
+        val abajo = smcTagY(140f, 100f, 18f, contentTop = 50f, contentBottom = 300f)!!
         assertEquals(arriba, abajo, 0f)
-        // la zona invertida da el mismo "no entra" en los dos sentidos
-        assertNull(smcTagTop(40f, 10f, 18f, contentTop = 50f, contentBottom = 300f))
-        assertNull(smcTagTop(10f, 40f, 18f, contentTop = 50f, contentBottom = 300f))
     }
 
     @Test
