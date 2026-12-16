@@ -59,11 +59,14 @@ internal fun List<CandleData>.withFormedLiveCandle(
             live.getOrNull(live.size - 2)?.close ?: last.open
         }
         val close = if (price > 0.0) price else bucket.close
+        // el open entra en la mecha: sin esto (open = cierre previo fuera del rango de
+        // trades del bucket) el cuerpo se dibuja despegado de su propia vela, y el
+        // encuadre Y, que solo mira high/low, lo deja fuera o cortado
         return live.dropLast(1) + last.copy(
             open = open,
             close = close,
-            high = maxOf(bucket.high, close),
-            low = minOf(bucket.low, close),
+            high = maxOf(bucket.high, close, open),
+            low = minOf(bucket.low, close, open),
             volume = bucket.volume
         )
     }

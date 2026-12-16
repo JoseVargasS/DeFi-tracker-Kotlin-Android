@@ -107,6 +107,41 @@ class LiveCandleBucketTest {
         assertEquals(12.0, live.volume, 0.0)
     }
 
+    // Si el socket entro tarde al bucket, el open es el cierre previo. Cuando el precio se
+    // movio, ese open cae fuera del rango de trades del bucket: el cuerpo se pintaba
+    // despegado de su mecha y el encuadre Y (solo high/low) lo dejaba cortado.
+    @Test
+    fun `el open de la vela viva queda dentro de su mecha`() {
+        val last = 1_700_000_040_000L
+        val now = last + 60_000 + 30_000
+        fun bucket(open: Double, high: Double, low: Double, close: Double) =
+            com.defitracker.app.domain.model.LiveBucket(
+                startMs = last + 60_000,
+                open = open,
+                high = high,
+                low = low,
+                close = close,
+                volume = 12.0,
+                firstTradeMs = last + 65_000,
+                lastTradeMs = now
+            )
+        val current = bucket(101.0, 102.0, 100.0, 101.5)
+
+        val arriba = listOf(candle(last - 60_000, 104.0), candle(last, 105.0))
+            .withFormedLiveCandle("1m", price = 101.5, bucket = current, nowMs = now)
+            .last()
+        assertEquals(105.0, arriba.open, 0.0)
+        assertEquals(105.0, arriba.high, 0.0)
+        assertEquals(100.0, arriba.low, 0.0)
+
+        val abajo = listOf(candle(last - 60_000, 96.0), candle(last, 95.0))
+            .withFormedLiveCandle("1m", price = 101.5, bucket = current, nowMs = now)
+            .last()
+        assertEquals(95.0, abajo.open, 0.0)
+        assertEquals(102.0, abajo.high, 0.0)
+        assertEquals(95.0, abajo.low, 0.0)
+    }
+
     @Test
     fun `bucket de otro periodo ya no aplica y manda el precio`() {
         val last = 1_700_000_040_000L

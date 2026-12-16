@@ -170,6 +170,8 @@ internal fun updateLastCandleInPlace(chart: CombinedChart, state: CryptoDetailSt
     val lastIdx = state.candles.size - 1
     // solo se parchea si el dataset dibujado es exactamente esta lista: con un dataset
     // de otro tamano (TF viejo) escribir el ultimo indice dejaba mechones sin sentido.
+    val prevIdx = lastIdx - 1
+    val prevCandle = state.candles.getOrNull(prevIdx)
     cd.candleData?.dataSets?.forEach { ds ->
         if (ds.entryCount == state.candles.size) {
             val e = ds.getEntryForIndex(lastIdx)
@@ -177,6 +179,18 @@ internal fun updateLastCandleInPlace(chart: CombinedChart, state: CryptoDetailSt
             e.close = last.close.toFloat()
             e.high = last.high.toFloat()
             e.low = last.low.toFloat()
+            // la vela recien cerrada (penultima) tambien: el REST puede corregir su OHLC
+            // al consolidar el cierre (BingX mando primero el close previo y lo corrigio
+            // ~15 s despues). Sin copiarla aca el cuerpo viejo quedaba dibujado hasta un
+            // rebuild completo (salir y volver a entrar). En un cierre normal crece el
+            // tamano y ese caso pasa por el bloque de rebuild, no por este parche.
+            if (prevCandle != null) {
+                val pe = ds.getEntryForIndex(prevIdx)
+                pe.open = prevCandle.open.toFloat()
+                pe.close = prevCandle.close.toFloat()
+                pe.high = prevCandle.high.toFloat()
+                pe.low = prevCandle.low.toFloat()
+            }
         }
     }
     val lineData = cd.lineData

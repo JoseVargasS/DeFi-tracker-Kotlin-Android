@@ -1227,11 +1227,13 @@ class CryptoDetailViewModel @Inject constructor(    private val repository: Cryp
                                 val buyRatio = if (ratioCandle != null) {
                                     (ratioCandle.takerBuyVol / ratioCandle.volume).coerceIn(0.0, 1.0)
                                 } else 0.0
+                                // el open entra en la mecha: si cae fuera del rango de
+                                // trades del bucket el cuerpo se pinta despegado
                                 lastCandle.copy(
                                     open = open,
                                     close = currentPrice,
-                                    high = maxOf(liveBucket.high, currentPrice),
-                                    low = minOf(liveBucket.low, currentPrice),
+                                    high = maxOf(liveBucket.high, currentPrice, open),
+                                    low = minOf(liveBucket.low, currentPrice, open),
                                     volume = bucketVol,
                                     takerBuyVol = bucketVol * buyRatio
                                 )
