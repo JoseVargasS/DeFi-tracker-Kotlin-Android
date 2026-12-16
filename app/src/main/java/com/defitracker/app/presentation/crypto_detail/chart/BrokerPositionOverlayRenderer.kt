@@ -51,6 +51,9 @@ private const val PANEL_ALPHA = 217
 private const val BUTTON_ALPHA = 232
 // alto del boton de pulso (36dp) mas su padding inferior (28dp) en PriceChartView
 private const val FAB_CLEARANCE = 64f
+// fila de botones del chart (2 filas de 22dp + 6dp + 4dp de padding, PriceChartView):
+// con la entrada fuera de vista el tag se pegaba al borde y quedaba detras de ellos
+private const val TOP_CONTROLS_CLEARANCE = 58f
 
 internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
     brokerOverlayHits.clear()
@@ -73,6 +76,8 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
     val top = viewPortHandler.contentTop()
     val bottom = viewPortHandler.contentBottom()
     val d = density.coerceAtLeast(1f)
+    // el pane util arranca debajo de los botones flotantes de arriba: ahi no se ve nada
+    val uiTop = (top + TOP_CONTROLS_CLEARANCE * d).coerceAtMost(bottom)
     val pt = chartScratchPt
 
     for (group in groups) {
@@ -89,14 +94,14 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
     if (!quickOrderHitRect.isEmpty) bands += TagBand(quickOrderHitRect.top, quickOrderHitRect.bottom)
     for (group in groups) {
         val realAnchorY = brokerPriceToY(group.entry, trans, pt)
-        // la entrada fuera del pane: el tag se pega al borde (como TradingView) y el codo
-        // apunta hacia donde esta el precio, en vez de desaparecer. Con la entrada por
+        // la entrada fuera del pane: el tag se pega al borde visible (como TradingView) y el
+        // codo apunta hacia donde esta el precio, en vez de desaparecer. Con la entrada por
         // debajo se deja libre la esquina del boton de pulso (64dp).
-        val fuera = realAnchorY < top || realAnchorY > bottom
+        val fuera = realAnchorY < uiTop || realAnchorY > bottom
         val anchorY = if (realAnchorY > bottom) {
-            (bottom - FAB_CLEARANCE * d).coerceAtLeast(top)
+            (bottom - FAB_CLEARANCE * d).coerceAtLeast(uiTop)
         } else {
-            realAnchorY.coerceIn(top, bottom)
+            realAnchorY.coerceIn(uiTop, bottom)
         }
         val color = if (group.net >= 0.0) BROKER_GREEN_INT else BROKER_RED_INT
         if (!fuera) {
@@ -119,18 +124,18 @@ internal fun PriceCombinedChart.drawBrokerPositions(canvas: Canvas) {
             brokerLabelPaint.measureText(line3)
         ) + 2f * PAD_X * d
         val tagH = lineH * 3f + 2f * PAD_Y * d
-        val slot = placeBrokerTag(anchorY, tagW, tagH, right, top, bottom, bands, GAP * d)
+        val slot = placeBrokerTag(anchorY, tagW, tagH, right, uiTop, bottom, bands, GAP * d)
         bands += TagBand(slot.top, slot.bottom)
 
         // los botones van antes que el tag: si la fila no cabe, el tag queda encima
         if (brokerTagExpandedKey == group.key) {
-            drawBrokerButtons(canvas, group, slot, left, top, bottom, d)
+            drawBrokerButtons(canvas, group, slot, left, uiTop, bottom, d)
             // el panel de detalle y el Cerrar se reparten el arriba y el abajo del tag:
             // los dos al mismo lado y el panel tapa el boton (el Cerrar salia detras)
             val panelAbajo = slot.bottom + GAP * d + brokerDetailHeight(group, d) <= bottom
-            drawBrokerDetail(canvas, group, slot, price, left, right, top, bottom, d, panelAbajo)
+            drawBrokerDetail(canvas, group, slot, price, left, right, uiTop, bottom, d, panelAbajo)
             // se pinta al final: aun asi, encima del panel si los clamp los llegan a juntar
-            drawBrokerCloseButton(canvas, group, slot, left, right, top, bottom, d, !panelAbajo)
+            drawBrokerCloseButton(canvas, group, slot, left, right, uiTop, bottom, d, !panelAbajo)
         }
         if (slot.leader) {
             brokerEntryPaint.color = color
