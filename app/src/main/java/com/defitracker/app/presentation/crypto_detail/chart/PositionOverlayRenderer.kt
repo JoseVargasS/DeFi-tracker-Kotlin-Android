@@ -64,6 +64,15 @@ internal fun PriceCombinedChart.positionLabel(o: PositionOverlay, line: Double):
     return "$qtyTxt ($pctTxt)"
 }
 
+private fun marginLabel(qtyUsdt: Double): String {
+    val qtyFmt = if (qtyUsdt % 1.0 == 0.0) {
+        String.format(Locale.US, "%,.0f", qtyUsdt)
+    } else {
+        String.format(Locale.US, "%,.2f", qtyUsdt)
+    }
+    return "$qtyFmt USDT"
+}
+
 internal fun PriceCombinedChart.drawPositionLabel(canvas: Canvas, text: String, x: Float, y: Float, bg: Int, right: Boolean = false) {
     val w = selectionTextPaint.measureText(text) + 18f
     val h = selectionTextPaint.textSize + 12f
@@ -136,9 +145,11 @@ internal fun PriceCombinedChart.drawSinglePosition(canvas: Canvas, _candles: Lis
         val cx = (g.leftX + g.rightX) / 2f
         drawPositionLabel(canvas, positionLabel(o, topLine), cx, g.topY, topColor)
         drawPositionLabel(canvas, positionLabel(o, botLine), cx, g.botY, botColor)
+        val entryLabel = formatPriceForChart(o.entry, stateRef.value.daySubDollar) +
+            "   ·   " + marginLabel(o.qtyUsdt)
         drawPositionLabel(
             canvas,
-            formatPriceForChart(o.entry, stateRef.value.daySubDollar),
+            entryLabel,
             cx, g.entryY,
             GraphicsColor.argb(220, 26, 29, 35)
         )
