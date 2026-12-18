@@ -45,14 +45,18 @@ fun positionLineStats(entry: Double, line: Double, qtyUsdt: Double, leverage: In
 fun parsePriceInput(txt: String): Double? {
     val clean = txt.trim().uppercase(java.util.Locale.US)
     if (clean.isEmpty()) return null
+    // el sheet muestra los precios con separador de miles (%,.2f -> 42,787.88);
+    // hay que leer de vuelta ese formato o el parseo falla y el formulario rechaza
+    // unos campos que el usuario no toco.
+    val digits = clean.replace(",", "")
     val mult = when {
-        clean.endsWith("B") -> 1_000_000_000.0
-        clean.endsWith("T") -> 1_000_000_000_000.0
-        clean.endsWith("M") -> 1_000_000.0
-        clean.endsWith("K") -> 1_000.0
+        digits.endsWith("B") -> 1_000_000_000.0
+        digits.endsWith("T") -> 1_000_000_000_000.0
+        digits.endsWith("M") -> 1_000_000.0
+        digits.endsWith("K") -> 1_000.0
         else -> 1.0
     }
-    val num = if (mult == 1.0) clean else clean.dropLast(1)
+    val num = if (mult == 1.0) digits else digits.dropLast(1)
     return num.toDoubleOrNull()?.times(mult)
 }
 
