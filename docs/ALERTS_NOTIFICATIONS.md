@@ -55,6 +55,15 @@ Rules that keep the result identical across brokers:
 Guarded by `DivAlertIdTest` (ids per source), `ChartIntervalsTest` (interval mapping and
 aggregation for every source) and `ScanCandleStoreTest` (incremental tail == full load).
 
+**Price alerts are independent of the divergence switch.** In `DivScanService.scanLoop`,
+`checkPriceAlerts()` runs on every service pass with its own `try/catch`, even when
+`DivMonitorConfig.enabled` is false and regardless of whether `scanOnce` (the heavy
+RSI/confluence scan) is off, slow or throws. Tying price alerts to `enabled`/`scanOnce`
+left the foreground service alive (started from the pairs list and restarted by
+`START_STICKY`) but silently skipped every price alert when the RSI monitor was off or its
+scan failed. Channels, sound, ids, the 5-minute throttle and the `POST_NOTIFICATIONS` gate
+are unchanged.
+
 ---
 
 ## 1. Flow

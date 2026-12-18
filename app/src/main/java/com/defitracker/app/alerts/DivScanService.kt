@@ -78,20 +78,38 @@ class DivScanService : Service() {
 
     private suspend fun scanLoop() {
         while (scope.isActive) {
-            try {
-                val config = monitorPrefs.current()
-                if (config.enabled) {
-                    scanOnce(config)
-                    checkPriceAlerts()
-                    // poda notis de mas de 30 dias
-                    try {
-                        divAlertDao.pruneOlderThan(System.currentTimeMillis() - PRUNE_MS)
-                    } catch (_: Exception) {}
-                }
+            val config = try {
+                monitorPrefs.current()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Div scan cycle failed", e)
+            } catch (_: Exception) {
+                null
+            }
+            if (config != null) {
+                // el scan de divergencias es el trabajo pesado y depende de su switch; las
+                // alertas de precio son independientes: su propio try evita que un fallo o la
+                // lentitud del scan RSI las deje sin evaluar, y corren aunque el monitor de
+                // divergencias este apagado (el servicio sigue arrancado por la lista).
+                if (config.enabled) {
+                    try {
+                        scanOnce(config)
+                        // poda notis de mas de 30 dias
+                        try {
+                            divAlertDao.pruneOlderThan(System.currentTimeMillis() - PRUNE_MS)
+                        } catch (_: Exception) {}
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Div scan cycle failed", e)
+                    }
+                }
+                try {
+                    checkPriceAlerts()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Price alert cycle failed", e)
+                }
             }
             delay(SCAN_INTERVAL_MS)
         }
